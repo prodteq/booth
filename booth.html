@@ -71,7 +71,7 @@ code{font-size:14px;background:var(--panel2);padding:1px 5px;border-radius:var(-
 .bar .mk{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--ink);display:none}
 .bar .mk.on{display:block}
 .bar .mk.auto{width:4px;background:var(--go);box-shadow:0 0 0 1px #15151466}
-@media (pointer:coarse){.bar{height:18px}}
+@media (pointer:coarse){.bar{height:40px;padding:13px 0;margin:-13px 0;background-clip:content-box}.bar .mk{top:13px;bottom:13px}}
 .tm{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums;margin-top:-4px}
 .dbtns{display:flex;flex-wrap:wrap;gap:6px;min-height:40px}
 
@@ -107,7 +107,7 @@ code{font-size:14px;background:var(--panel2);padding:1px 5px;border-radius:var(-
 .talk{user-select:none;-webkit-user-select:none;touch-action:none}
 .talk.on{background:var(--a);color:#151514;border-color:transparent}
 
-input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;width:100%;height:36px;margin:0;cursor:pointer}
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;width:100%;height:40px;margin:0;cursor:pointer}
 input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line)}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--ink);margin-top:-8px;border:0}
 input[type=range]::-moz-range-track{height:8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line)}
@@ -149,7 +149,7 @@ h2{margin:0;font-size:22px;font-weight:800;font-stretch:120%;line-height:1.1}
 .results{list-style:none;margin:0 0 14px;padding:6px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg)}
 .results .rnote{padding:10px;color:var(--mute)}
 .results .rfoot{display:flex;justify-content:flex-end;padding:4px}
-details>summary{cursor:pointer;font-size:22px;font-weight:800;font-stretch:120%;list-style:none;display:flex;align-items:center;gap:10px;min-height:32px}
+details>summary{cursor:pointer;font-size:22px;font-weight:800;font-stretch:120%;list-style:none;display:flex;align-items:center;gap:10px;min-height:40px}
 details>summary::-webkit-details-marker{display:none}
 details>summary::after{content:"+";margin-left:auto;font-size:22px;font-weight:500}
 details[open]>summary::after{content:"–"}
@@ -317,12 +317,14 @@ const thumb = id => VALID.test(id) ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg
 const clean = s => String(s || '').replace(/\s*[(\[][^)\]]*\b(official|lyrics?|visuali[sz]er|audio|video|hd|4k|remaster(ed)?)\b[^)\]]*[)\]]/gi, '').replace(/\s{2,}/g, ' ').trim();
 const cleanA = s => String(s || '').replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/, '').trim();
 const cover = id => VALID.test(id) ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '';
-const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+/* is the left side of "Left - Right" the act this channel belongs to? l and c are normalised */
+const sameAct = (l, c) => !!l && !!c && (l === c || (c.length > 1 && l.startsWith(c)) || (c.length > 3 && l.includes(c)) || (l.length > 2 && c.startsWith(l) && /^(official|music|vevo|tv|band|channel|videos?)+$/.test(c.slice(l.length))));
 /* "Artist - Song" titles: lead with the song, but only when the left side matches the channel */
 const names = t => {
-  const title = clean(t && t.title), ch = cleanA(t && t.author), c = norm(ch);
-  const m = title.match(/^(.{2,60}?)\s+[-–—]\s+(.+)$/);
-  if (m && c.length > 2) { const l = norm(m[1]); if (l.length > 2 && (l.includes(c) || c.includes(l))) return {song: m[2], artist: m[1]}; }
+  const title = clean(t && t.title), ch = cleanA(t && t.author);
+  const m = title.match(/^(.{1,60}?)\s+[-–—]\s+(.+)$/);
+  if (m && sameAct(norm(m[1]), norm(ch))) return {song: m[2], artist: m[1]};
   return {song: title, artist: ch};
 };
 const short = t => { const s = names(t).song || 'that song'; return s.length > 44 ? s.slice(0, 42) + '…' : s; };
@@ -1069,6 +1071,7 @@ window.addEventListener('drop', e => {
 });
 document.addEventListener('keydown', e => {
   if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space' && e.target.closest && e.target.closest('.toast')) return; // let Undo work from the keyboard
   if (e.code === 'Space') { e.preventDefault(); if (e.target !== document.body && e.target.blur) e.target.blur(); if (!e.repeat) mixNow(); }
   else if (e.key === 't' || e.key === 'T') { if (!e.repeat) duckOn(); }
   else if (e.key === 'f' || e.key === 'F') toggleStage();
