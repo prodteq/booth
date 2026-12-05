@@ -240,7 +240,7 @@ body.stage .stagebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index
     <button class="mixbtn" id="mix" type="button"><span id="mixLabel">Start</span><small id="mixSub">space bar</small></button>
     <div class="status" id="status" aria-live="polite">Loading the YouTube player…</div>
     <div class="xf"><b class="xa">A</b><input type="range" id="fader" min="0" max="1000" value="0" aria-label="Crossfader, deck A to deck B"><b class="xb">B</b></div>
-    <div class="mrow"><label class="vol"><span>Volume</span><input type="range" id="master" min="0" max="100"></label><button class="btn talk" id="talk" type="button" title="Hold T">Hold to talk</button></div>
+    <div class="mrow"><label class="vol"><span>Volume</span><input type="range" id="master" min="0" max="100"></label><button class="btn talk" id="talk" type="button" title="Hold T to dip the music and talk">Hold to talk</button></div>
   </section>
 
   <article class="deck empty" id="deckB" data-k="B">
@@ -273,13 +273,13 @@ body.stage .stagebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index
     <details class="panel" id="help">
       <summary>How to run the party</summary>
       <ul class="how">
-        <li><b>Plug the laptop into the speaker</b> and open Booth in Chrome or Edge. Phones can't fade: iPhone Safari blocks volume control for web pages.</li>
-        <li><b>Add songs from your phone.</b> In YouTube Music, tap Share → Copy link, then press <kbd>⌘V</kbd> here (Apple's Universal Clipboard carries it to the Mac). Playlist links import the whole list.</li>
+        <li><b>Plug the laptop into the speaker</b> and open Booth in Chrome or Edge. On an iPhone or iPad, mixes become clean cuts: Safari blocks volume control for web pages.</li>
+        <li><b>Add songs from your phone.</b> In YouTube Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone. Playlist links import the whole list.</li>
         <li><b>Apple Music links</b> work too once you save a YouTube key in Settings. Booth finds the same song on YouTube.</li>
-        <li><b>Mix.</b> Auto-mix blends each song into the next. Hit <kbd>Space</kbd> to mix early and press again to land it now, or ride the crossfader yourself.</li>
-        <li><b>Skip slow intros.</b> When the live song hits the good part, tap "Start here next time". Booth remembers it for that song.</li>
-        <li><b>Talk over the music.</b> Hold <kbd>T</kbd> or "Hold to talk" to dip the volume for a toast.</li>
-        <li><b>On the TV,</b> Big screen (<kbd>F</kbd>) plays the videos full-screen and crossfades them with the audio.</li>
+        <li><b>Mix.</b> Auto-mix blends each song into the next. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now, or ride the crossfader yourself.</li>
+        <li><b>Skip slow intros.</b> When the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
+        <li><b>Talk over the music.</b> Hold <kbd>T</kbd> on a keyboard, or hold “Hold to talk”, to dip the volume for a toast.</li>
+        <li><b>On the TV,</b> Big screen plays the videos full-screen and crossfades them with the audio. On a keyboard, press <kbd>F</kbd>.</li>
         <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser.</li>
       </ul>
     </details>
@@ -288,7 +288,7 @@ body.stage .stagebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index
       <form class="set" id="keyf" autocomplete="off">
         <label for="key">YouTube API key <span class="sub">(optional)</span></label>
         <div class="add"><input id="key" type="password" placeholder="AIza…" spellcheck="false"><button class="btn" type="submit">Save</button></div>
-        <p class="sub" style="margin:0">Turns on search here and Apple Music links. It's free: in Google Cloud, create a project, enable "YouTube Data API v3", then create an API key. The key stays in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
+        <p class="sub" style="margin:0">Turns on search and Apple Music links. Free: in Google Cloud, create a project, enable “YouTube Data API v3”, then create an API key. The key stays in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
         <div class="dbtns"><button class="btn sm" type="button" id="copyQ">Copy queue links</button><button class="btn sm" type="button" id="clearQ">Clear queue</button><button class="btn sm" type="button" id="clearH">Clear played</button><button class="btn sm" type="button" id="clearC">Forget start points</button></div>
       </form>
     </details>
@@ -338,30 +338,33 @@ const IC = {
 const T = {
   hint: {
     mac: 'Paste YouTube Music, YouTube or Apple Music links anywhere on this page with <kbd>⌘V</kbd>, or drag them in.',
-    desktop: 'Paste YouTube Music, YouTube or Apple Music links anywhere on this page with <kbd>Ctrl</kbd>+<kbd>V</kbd>, or drag them in.',
-    touch: 'Tap the box and paste a YouTube Music, YouTube or Apple Music link.'
+    desktop: 'Paste YouTube Music, YouTube or Apple Music links anywhere on this page with <kbd>Ctrl+V</kbd>, or drag them in.',
+    touch: 'Tap the field above and paste a YouTube Music, YouTube or Apple Music link.'
   },
   emptyTitle: 'Nothing queued yet.',
   emptyBody: {
-    mac: 'On your phone, open YouTube Music, tap Share → Copy link, then press ⌘V here.',
-    desktop: 'Copy a song link from YouTube Music, then press Ctrl+V here.',
-    touch: 'In YouTube Music, tap Share → Copy link, then paste it in the box above.'
+    mac: 'On your phone, tap Share → Copy link in YouTube Music, then press <kbd>⌘V</kbd> here. A link copied on an iPhone pastes on the Mac.',
+    desktop: 'On your phone, tap Share → Copy link in YouTube Music, then paste here with <kbd>Ctrl+V</kbd>.',
+    touch: 'Copy a link in YouTube Music or Apple Music (Share → Copy link), then tap the field above and paste.'
   },
-  mixSub: {idle: 'space bar', idleTouch: 'tap to start', auto: time => `auto in ${time}`, manual: 'space bar', manualTouch: 'tap to mix', mixing: 'press to land'},
+  mixSub: {key: 'space bar', auto: time => `auto in ${time}`},
   removed: song => `Removed “${song}”.`,
   cleared: count => `Cleared ${count} song${count === 1 ? '' : 's'}.`,
   undo: 'Undo',
-  cueStart: ['Start here', 'Skip straight to this moment every time this song plays'],
-  cueOut: ['Mix out here', 'Begin the mix-out from this moment every time'],
-  cueReset: ['Reset', 'Forget the saved start and mix-out points for this song'],
+  cueStart: ['Start here', 'This song starts from this moment every time it plays.'],
+  cueStartDone: (song, time) => `“${song}” starts at ${time} from now on.`,
+  cueOut: ['Mix out here', 'Every time this song plays, the mix-out begins at this moment.'],
+  cueOutDone: (song, time) => `“${song}” mixes out at ${time} next time.`,
+  cueReset: ['Reset', 'Clears both saved points for this song.'],
+  cueResetDone: song => `“${song}” plays from the top again.`,
   rowUp: 'Move up', rowNext: 'Play next', rowRemove: 'Remove',
-  markStart: 'Starts here', markOut: 'Mixes out here', markAuto: 'Auto-mix starts here',
+  markStart: 'This song starts here', markOut: 'Mix-out begins here', markAuto: 'Auto-mix begins here',
   coverNext: 'Up next', coverFirst: 'Ready'
 };
 
 const STYLES = {
   blend: {name: 'Blend', hint: 'Smooth fade', kind: 'overlap'},
-  layer: {name: 'Layer', hint: 'Next comes in first', kind: 'overlap'},
+  layer: {name: 'Layer', hint: 'Next song starts first', kind: 'overlap'},
   quick: {name: 'Quick', hint: '2-second swap', kind: 'overlap', fixed: 2},
   cut:   {name: 'Cut', hint: 'Instant', kind: 'overlap', fixed: 0.15},
   drop:  {name: 'Drop', hint: 'Fade, then slam', kind: 'seq'},
@@ -493,7 +496,7 @@ function stepMix(now) {
   const m = mixing, df = D[m.from], dt = D[m.to];
   if (m.phase === 'wait' || m.phase === 'land') {
     if (dt.st === 1) { if (m.phase === 'land') finish(); else { m.phase = 'run'; m.t0 = now; } }
-    else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. If the browser blocked it, press Mix to start it by hand.`);
+    else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. Press Mix to start it by hand.`);
     return;
   }
   const span = Math.max(.05, m.dur * (1 - m.p0));
@@ -631,7 +634,7 @@ function errText(code, t) {
 }
 function onErr(k, code) {
   const d = D[k], t = d.t;
-  if (code === 153) { setNote('ref', '<b>YouTube refused to play here (error 153).</b> Open Booth from a normal web address so the browser sends a referrer. See the note on hosting in the file’s instructions.'); return; }
+  if (code === 153) { setNote('ref', '<b>YouTube refused to play here (error 153).</b> Open Booth from a normal web address so the browser sends a referrer.'); return; }
   if (t) t.err = code;
   const msg = errText(code, t);
   if (mixing && mixing.to === k) { fail(mixing, msg + ' Skipped it.'); return; }
@@ -766,7 +769,7 @@ async function appleToYouTube(r) {
   try { const j = await jsonp(`https://itunes.apple.com/lookup?id=${encodeURIComponent(r.id)}&country=${encodeURIComponent(r.cc)}`); song = (j.results || []).find(x => x.kind === 'song') || (j.results || [])[0]; } catch {}
   if (!song || !song.trackName) { toast('Couldn’t read that Apple Music link.'); return null; }
   const q = `${song.artistName} ${song.trackName}`;
-  if (!S.set.key) { toast(`That’s “${song.trackName}”. Save a YouTube key in Settings to match Apple Music links automatically.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
+  if (!S.set.key) { toast(`That’s “${song.trackName}”. Save a YouTube key in Settings to match Apple Music links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
   try {
     const items = await ytSearch(q, 6);
     const best = items.find(x => / - Topic$/i.test(x.author)) || items.find(x => /official/i.test(x.title)) || items[0];
@@ -804,7 +807,7 @@ async function importPlaylist(list) {
 }
 let results = [];
 async function search(q) {
-  if (!S.set.key) { toast('Searching here needs a YouTube key (see Settings). Or find it on YouTube Music and paste the link.', {label: 'Open YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return; }
+  if (!S.set.key) { toast('Search needs a YouTube key (Settings), or paste a link from YouTube Music.', {label: 'Open YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return; }
   const ul = $('#results'); ul.hidden = false; ul.innerHTML = '<li class="rnote">Searching…</li>';
   try { results = await ytSearch(q, 8); renderResults(); } catch (e) { ul.hidden = true; toast(apiErr(e)); }
 }
@@ -852,7 +855,7 @@ function renderQueue() {
   $('#qcount').textContent = q.length ? `${ok} song${ok === 1 ? '' : 's'} up` : '';
   const list = $('#qlist');
   if (!q.length) {
-    list.innerHTML = `<li class="emptyq"><b>${esc(T.emptyTitle)}</b><span class="sub">${esc(T.emptyBody[PLAT])}${S.set.key ? ' Or type a song name above.' : ''}</span><button class="btn" type="button" data-a="demo">Load 4 test songs</button></li>`;
+    list.innerHTML = `<li class="emptyq"><b>${esc(T.emptyTitle)}</b><span class="sub">${T.emptyBody[PLAT]}${S.set.key ? ' Or type a song name above.' : ''}</span><button class="btn" type="button" data-a="demo">Load 4 test songs</button></li>`;
     return;
   }
   const firstOk = q.findIndex(t => !t.err);
@@ -881,22 +884,20 @@ function renderStyles() {
 }
 function statusText() {
   if (!ytOk) return 'Loading the YouTube player…';
-  if (!live) return nextUp() ? 'Ready. Press Start or the space bar to drop the first song.' : 'Paste a link to queue your first song.';
-  if (mixing) { const n = short(mixing.t); return mixing.phase === 'wait' ? `Cueing “${n}”…` : mixing.phase === 'land' ? `Dropping “${n}”…` : `${mixing.st.name} into “${n}”. Press again to land it now.`; }
+  if (!live) return nextUp() ? 'Ready. Press Start to drop the first song.' : 'Paste a link to queue your first song.';
+  if (mixing) { const n = short(mixing.t); return mixing.phase === 'wait' ? `Cueing “${n}”…` : mixing.phase === 'land' ? `Dropping “${n}”…` : `${mixing.st.name} into “${n}”…`; }
   const d = D[live], n = nextUp();
   if (!n) return d.st === 0 ? 'The queue ran out. Add a song and it starts right away.' : 'Nothing queued after this song.';
   return `Up next: “${short(n)}”`;
 }
 /* the small line on the Mix button: what a press does, or when Auto-mix will do it */
 function mixSubText() {
-  if (mixing) return mixing.phase === 'run' ? T.mixSub.mixing : '';
-  if (!live) return TOUCH ? T.mixSub.idleTouch : T.mixSub.idle;
-  const d = D[live];
-  if (S.set.auto && d.st === 1 && nextUp()) {
+  const d = live && D[live];
+  if (d && !mixing && S.set.auto && d.st === 1 && nextUp()) {
     const {dur, at} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
     if (dur > 8) return T.mixSub.auto(fmt(at - cur));
   }
-  return TOUCH ? T.mixSub.manualTouch : T.mixSub.manual;
+  return TOUCH ? '' : T.mixSub.key;
 }
 function paint() {
   for (const k of ['A', 'B']) {
@@ -994,9 +995,9 @@ $('#decks').addEventListener('click', e => {
   const k = b.dataset.d, d = D[k], t = d && d.t; if (!t) return;
   const cur = safe(() => d.p.getCurrentTime()) || 0;
   if (b.dataset.a === 'pp') { safe(() => (d.st === 1 || d.st === 3) ? d.p.pauseVideo() : d.p.playVideo()); }
-  else if (b.dataset.a === 'in') { S.cues[t.id] = {...cueOf(t), start: Math.round(cur * 10) / 10}; save(); toast(`From now on “${short(t)}” starts at ${fmt(cur)}.`); renderDecks(); renderQueue(); }
-  else if (b.dataset.a === 'out') { S.cues[t.id] = {...cueOf(t), out: Math.round(cur * 10) / 10}; d.ignoreOut = true; save(); toast(`Next time, Booth mixes out of “${short(t)}” at ${fmt(cur)}.`); renderDecks(); }
-  else if (b.dataset.a === 'rc') { delete S.cues[t.id]; d.ignoreOut = false; save(); toast(`“${short(t)}” plays from the top again.`); renderDecks(); renderQueue(); }
+  else if (b.dataset.a === 'in') { S.cues[t.id] = {...cueOf(t), start: Math.round(cur * 10) / 10}; save(); toast(T.cueStartDone(short(t), fmt(cur))); renderDecks(); renderQueue(); }
+  else if (b.dataset.a === 'out') { S.cues[t.id] = {...cueOf(t), out: Math.round(cur * 10) / 10}; d.ignoreOut = true; save(); toast(T.cueOutDone(short(t), fmt(cur))); renderDecks(); }
+  else if (b.dataset.a === 'rc') { delete S.cues[t.id]; d.ignoreOut = false; save(); toast(T.cueResetDone(short(t))); renderDecks(); renderQueue(); }
   else if (b.dataset.a === 'skip') { d.t = null; d.loaded = null; dropFromQueue(t.u); }
 });
 $('#decks').addEventListener('keydown', e => {
