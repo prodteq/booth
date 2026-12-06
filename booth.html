@@ -111,6 +111,10 @@ body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 .mixbtn:active{transform:translateY(2px);box-shadow:inset 0 1px 0 #ffffff80,inset 0 -1px 0 #0000002e,0 0 1px #00000059}
 .mixbtn small{font-size:var(--t-s);font-weight:var(--w1);font-stretch:100%;letter-spacing:0;font-variant-numeric:tabular-nums;opacity:.72}
 .mixbtn:focus-visible{outline-offset:3px}
+/* nothing to start: the key goes flat and quiet, and a press takes the host to the add field */
+.mixbtn.idle{background:transparent;color:var(--mute);box-shadow:inset 0 0 0 1px var(--line2);font-size:var(--t-l);cursor:default}
+.mixbtn.idle:active{transform:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.host .mixbtn.idle{min-height:72px}
 
 /* Take over: decks and mixer drawn as one faceplate */
 .to .console{grid-template-columns:minmax(0,1fr) minmax(260px,288px) minmax(0,1fr);grid-template-areas:"a m b";background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l)}
@@ -326,6 +330,8 @@ body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest 
   /* phone host: Mix key, now and next, then the queue */
   .host .console{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"mix mix" "screen now" "line line" "next next";column-gap:var(--s4)}
   .host .mixbtn{width:100%;min-height:96px;margin:0 0 var(--s5)}
+  .host .mixbtn.idle{min-height:56px}
+  body.blank .queue{order:-1}
   .host .vid,.host .paused{border-radius:var(--r-m)}
   .paused>span,.paused .lbl{display:none}
   .paused .btn{width:44px;padding:0}
@@ -575,7 +581,7 @@ const T = {
     desktop: 'On your phone, tap Share → Copy link in YouTube Music, then paste here with <kbd>Ctrl+V</kbd>.',
     touch: 'Copy a link in YouTube Music or Apple Music (Share → Copy link), then tap the field above and paste.'
   },
-  mixSub: {key: 'space bar', auto: time => `auto in ${time}`},
+  mixSub: {key: 'space bar', auto: time => `auto in ${time}`, blank: 'add a song first'},
   removed: song => `Removed “${song}”.`,
   cleared: count => `Cleared ${count} song${count === 1 ? '' : 's'}.`,
   undo: 'Undo',
@@ -1620,7 +1626,9 @@ function paint() {
     bar.setAttribute('aria-valuetext', dur ? `${fmt(cur)} of ${fmt(dur)}` : 'Nothing playing');
   }
   txt($('#status'), statusText());
-  $('#mixSub').textContent = mixSubText() || ' ';
+  const blank = !live && !nextUp(), mx = $('#mix');
+  document.body.classList.toggle('blank', blank); mx.classList.toggle('idle', blank); mx.setAttribute('aria-disabled', blank);
+  $('#mixSub').textContent = blank ? T.mixSub.blank : mixSubText() || ' ';
   $('#mixLabel').textContent = !live ? 'Start' : mixing ? (mixing.phase === 'run' ? 'Land it' : 'Mixing…') : 'Mix';
   $('#mix').style.setProperty('--p', mixing && mixing.phase === 'run' ? ((mixing.p || 0) * 100).toFixed(1) + '%' : '0%');
   $('#skipNext').hidden = !live || !!mixing || !nextUp();
@@ -1684,7 +1692,7 @@ function openSheet(help) { if (!sheet.open) sheet.showModal(); if (help) $('#hel
 
 /* ---------- events ---------- */
 const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|password|url|email)$/.test(el.type)));
-$('#mix').addEventListener('click', e => { e.currentTarget.blur(); mixNow(); });
+$('#mix').addEventListener('click', e => { if (!live && !nextUp()) { $('#q').focus(); return; } e.currentTarget.blur(); mixNow(); });
 $('#resume').addEventListener('click', () => { if (live) { safe(() => D[live].p.playVideo()); requestWake(); } $('#paused').hidden = true; });
 $('#stMix').addEventListener('click', () => mixNow());
 $('#stExit').addEventListener('click', () => toggleStage(false));
