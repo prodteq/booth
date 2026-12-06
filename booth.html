@@ -901,7 +901,7 @@ function initPlayers() {
   if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
   for (const k of ['A', 'B']) {
     D[k].p = new YT.Player('player' + k, {width: '100%', height: '100%', playerVars: vars, events: {
-      onReady: () => { const d = D[k]; d.ready = true; refreshVol(d); if (D.A.ready && D.B.ready) { ytOk = true; setNote('yt', null); } syncStandby(); render(); },
+      onReady: () => { const d = D[k]; d.ready = true; refreshVol(d); safe(() => { d.p.getIframe().tabIndex = -1; }); /* the video takes no input: keep Tab out of it */ if (D.A.ready && D.B.ready) { ytOk = true; setNote('yt', null); } syncStandby(); render(); },
       onStateChange: e => onState(k, e.data),
       onError: e => onErr(k, e.data)
     }});
