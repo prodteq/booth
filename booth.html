@@ -18,7 +18,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-button,input{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 a{color:inherit}
 :focus-visible{outline:3px solid var(--b);outline-offset:2px}
 kbd{font:600 13px/1 Archivo,system-ui,sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:var(--r-s);padding:2px 6px;background:var(--panel)}
@@ -136,6 +136,7 @@ h2{margin:0;font-size:22px;font-weight:800;font-stretch:120%;line-height:1.1}
 .meta b{display:block;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta span{display:block;font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta .nx{display:inline-block;margin-right:6px;padding:0 7px;border-radius:99px;background:var(--go);color:#151514;font-size:13px;font-weight:750;vertical-align:2px}
+.meta .ap{display:inline;margin-right:6px;padding:0 7px;border-radius:99px;border:1px solid var(--line);font-size:13px;font-weight:650}
 .row.err .meta span{color:var(--bad)}
 .row.err .th{opacity:.4}
 .acts{display:flex;gap:4px}
@@ -158,6 +159,8 @@ details[open]>summary::after{content:"–"}
 .set{display:grid;gap:10px;margin-top:12px}
 .set label{font-weight:650}
 .set .dbtns{margin-top:4px}
+.set select{min-height:48px;padding:0 12px;border-radius:var(--r-m);border:1px solid var(--line);background:var(--bg);font-size:16px}
+.set .add[hidden]{display:none}
 
 /* overlays */
 .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:100;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 24px));padding:12px 14px 12px 18px;border-radius:var(--r-m);background:#151514;color:#f6f4ef;font-size:16px;box-shadow:0 12px 30px -10px #000a;visibility:hidden;transition:opacity .2s,transform .2s,visibility 0s .2s}
@@ -277,6 +280,7 @@ body.stage .stagebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index
         <li><b>Add songs from your phone.</b> In YouTube Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone. Playlist links import the whole list.</li>
         <li><b>Apple Music links</b> work too once you save a YouTube key in Settings. Booth finds the same song on YouTube.</li>
         <li><b>Mix.</b> Auto-mix blends each song into the next. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now, or ride the crossfader yourself.</li>
+        <li><b>The music keeps going.</b> When the queue runs out, Booth adds a song from your Played list, marked Auto in the queue. Change this in Settings.</li>
         <li><b>Skip slow intros.</b> When the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
         <li><b>Talk over the music.</b> Hold <kbd>T</kbd> on a keyboard, or hold “Hold to talk”, to dip the volume for a toast.</li>
         <li><b>On the TV,</b> Big screen plays the videos full-screen and crossfades them with the audio. On a keyboard, press <kbd>F</kbd>.</li>
@@ -285,6 +289,12 @@ body.stage .stagebar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index
     </details>
     <details class="panel">
       <summary>Settings</summary>
+      <form class="set" id="fillf" autocomplete="off">
+        <label for="fill">When the queue runs out</label>
+        <select id="fill"><option value="played">Replay played songs</option><option value="list">Play from a playlist</option><option value="off">Stop the music</option></select>
+        <div class="add" id="fillRow"><input id="fillUrl" type="text" placeholder="Paste a playlist link" aria-label="Playlist link" spellcheck="false"><button class="btn" type="submit">Save</button></div>
+        <p class="sub" id="fillSub" style="margin:0"></p>
+      </form>
       <form class="set" id="keyf" autocomplete="off">
         <label for="key">YouTube API key <span class="sub">(optional)</span></label>
         <div class="add"><input id="key" type="password" placeholder="AIza…" spellcheck="false"><button class="btn" type="submit">Save</button></div>
@@ -361,7 +371,20 @@ const T = {
   cueResetDone: song => `“${song}” plays from the top again.`,
   rowUp: 'Move up', rowNext: 'Play next', rowRemove: 'Remove',
   markStart: 'This song starts here', markOut: 'Mix-out begins here', markAuto: 'Auto-mix begins here',
-  coverNext: 'Up next', coverFirst: 'Ready'
+  coverNext: 'Up next', coverFirst: 'Ready',
+  autoTag: ['Auto', 'Booth picked this because the queue ran out. Remove it to get another.'],
+  upNext: (song, auto) => `Up next: “${song}”` + (auto ? ', picked by Booth' : ''),
+  /* the queue is empty while a song plays: say what happens when it ends */
+  lastSong: {off: 'Nothing queued after this song. The music stops when it ends.', none: 'Nothing queued after this song, and nothing for Booth to pick yet.'},
+  ranOut: {off: 'The queue ran out. Add a song and it starts right away.', none: 'Nothing left for Booth to pick. Add a song and it starts right away.'},
+  emptyLiveTitle: 'Nothing queued after this song.',
+  emptyLive: {off: 'Add a song, or the music stops when this one ends.', played: 'Add a song. Booth has nothing to replay yet, so the music stops after this one.', list: 'Add a song, or save a playlist above for Booth to play from.'},
+  fillSub: {
+    played: 'Booth adds one song from your Played list, least recently played first, and marks it Auto in the queue.',
+    list: n => n ? `${n} songs saved. Booth plays them in order, then from your Played list.` : 'Paste a playlist link from YouTube or YouTube Music.',
+    off: 'The music stops after the last song.'
+  },
+  fillSaved: n => `Saved ${n} songs. Booth plays from them when the queue runs out.`
 };
 
 const STYLES = {
@@ -382,9 +405,12 @@ const S = {
   queue: (store.get('queue', []) || []).filter(t => t && VALID.test(t.id)),
   history: (store.get('history', []) || []).filter(t => t && VALID.test(t.id)),
   cues: store.get('cues', {}) || {},
-  set: Object.assign({style: 'blend', len: 8, auto: true, master: 90, key: ''}, store.get('settings', {}))
+  set: Object.assign({style: 'blend', len: 8, auto: true, master: 90, key: '', fill: 'played', fillIds: []}, store.get('settings', {}))
 };
 if (!STYLES[S.set.style]) S.set.style = 'blend';
+if (!['played', 'list', 'off'].includes(S.set.fill)) S.set.fill = 'played';
+if (!Array.isArray(S.set.fillIds)) S.set.fillIds = [];
+S.queue = S.queue.filter(t => !t.auto); // automatic picks are made fresh each session
 for (const t of S.queue) { if (!t.u) t.u = uid(); if (t.err === 'start') delete t.err; }
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { store.set('queue', S.queue); store.set('history', S.history.slice(0, 80)); store.set('cues', S.cues); store.set('settings', S.set); }, 120); };
@@ -436,7 +462,35 @@ function startDeck(k) {
 }
 function stopDeck(k) { const d = D[k]; try { d.p.pauseVideo(); d.p.setPlaybackRate(1); } catch {} }
 
+/* automatic picks: when nothing a person added is waiting, add one at the end so the standby deck can cue it */
+const bad = new Set(), passed = new Set();
+function pickAuto() {
+  if (S.set.fill === 'off') return null;
+  const busy = new Set([...S.queue.map(t => t.id), D.A.t && D.A.t.id, D.B.t && D.B.t.id, mixing && mixing.t && mixing.t.id]);
+  const last = new Map();
+  for (const h of S.history) if (!last.has(h.id)) last.set(h.id, h.at || 0); // history is newest first
+  const recent = new Set([...last.keys()].slice(0, 2));
+  const ok = id => VALID.test(id || '') && !busy.has(id) && !bad.has(id) && !passed.has(id) && !recent.has(id);
+  const rank = ids => ids.filter(ok).sort((a, b) => (last.get(a) || 0) - (last.get(b) || 0))[0];
+  return (S.set.fill === 'list' && rank(S.set.fillIds)) || rank([...last.keys()]) || null;
+}
+function fill() {
+  const before = S.queue.length; let seen = false;
+  S.queue.forEach(t => { if (t.auto && t.err) bad.add(t.id); });
+  S.queue = S.queue.filter(t => !t.auto || (!t.err && S.set.fill !== 'off' && !seen && (seen = true)));
+  let changed = S.queue.length !== before;
+  if (live && !S.queue.some(t => !t.err)) {
+    const id = pickAuto();
+    if (id) {
+      const h = S.history.find(x => x.id === id) || {};
+      const t = {u: uid(), id, title: h.title || '', author: h.author || '', auto: true};
+      S.queue.push(t); changed = true; if (!t.title) fetchMeta([t]);
+    }
+  }
+  if (changed) { save(); renderQueue(); }
+}
 function syncStandby() {
+  fill();
   if (mixing || dragging) return;
   const k = standbyKey(), d = D[k];
   if (live && d.t && (d.st === 1 || d.st === 3)) return; // held mid-fader
@@ -449,14 +503,16 @@ function syncStandby() {
 function removeFromQueue(u) {
   const i = S.queue.findIndex(t => t.u === u);
   if (i > -1) S.queue.splice(i, 1);
-  save(); renderQueue();
+  fill(); save(); renderQueue();
 }
 function dropFromQueue(u) {
   const i = S.queue.findIndex(t => t.u === u); if (i < 0) return;
   const [t] = S.queue.splice(i, 1);
+  if (t.auto) passed.add(t.id);
   save(); renderQueue(); syncStandby();
   toast(T.removed(short(t)), {label: T.undo, fn: () => {
     if (S.queue.some(q => q.u === t.u)) return;
+    if (t.auto) { passed.delete(t.id); S.queue = S.queue.filter(q => !q.auto); }
     S.queue.splice(Math.min(i, S.queue.length), 0, t); save(); renderQueue(); syncStandby();
   }});
 }
@@ -637,7 +693,7 @@ function errText(code, t) {
 function onErr(k, code) {
   const d = D[k], t = d.t;
   if (code === 153) { setNote('ref', '<b>YouTube refused to play here (error 153).</b> Open Booth from a normal web address so the browser sends a referrer.'); return; }
-  if (t) t.err = code;
+  if (t) { t.err = code; bad.add(t.id); }
   const msg = errText(code, t);
   if (mixing && mixing.to === k) { fail(mixing, msg + ' Skipped it.'); return; }
   if (k === live) { toast(msg); save(); if (nextUp()) mixNow('cut'); else render(); return; }
@@ -690,6 +746,8 @@ async function addFromText(text, next) {
   return saw;
 }
 function addTracks(items, next) {
+  const want = new Set(items.map(it => it.id));
+  S.queue = S.queue.filter(t => !(t.auto && want.has(t.id))); // a person asked for the auto pick: it becomes theirs
   const have = new Set(S.queue.map(t => t.id));
   const fresh = []; let dup = 0;
   for (const it of items) {
@@ -698,7 +756,7 @@ function addTracks(items, next) {
     have.add(it.id); fresh.push({u: uid(), id: it.id, title: it.title || '', author: it.author || ''});
   }
   if (!fresh.length) { if (dup) toast(dup === 1 ? 'That one’s already in the queue.' : 'Those are already in the queue.'); return 0; }
-  if (next) S.queue.unshift(...fresh); else S.queue.push(...fresh);
+  if (next) S.queue.unshift(...fresh); else { let i = S.queue.length; while (i && S.queue[i - 1].auto) i--; S.queue.splice(i, 0, ...fresh); }
   save(); renderQueue(); syncStandby(); fetchMeta(fresh);
   const n = fresh.length === 1 ? 'Added a song' : `Added ${fresh.length} songs`;
   toast(next ? (fresh.length === 1 ? 'Playing that one next.' : `${fresh.length} songs play next.`) : n + (live ? '.' : '. Press Start when you’re ready.'));
@@ -856,6 +914,10 @@ function renderQueue() {
   const q = S.queue, ok = q.filter(t => !t.err).length;
   $('#qcount').textContent = q.length ? `${ok} song${ok === 1 ? '' : 's'} up` : '';
   const list = $('#qlist');
+  if (!q.length && live) {
+    list.innerHTML = `<li class="emptyq"><b>${esc(T.emptyLiveTitle)}</b><span class="sub">${esc(T.emptyLive[S.set.fill])}</span></li>`;
+    return;
+  }
   if (!q.length) {
     list.innerHTML = `<li class="emptyq"><b>${esc(T.emptyTitle)}</b><span class="sub">${T.emptyBody[PLAT]}${S.set.key ? ' Or type a song name above.' : ''}</span><button class="btn" type="button" data-a="demo">Load 4 test songs</button></li>`;
     return;
@@ -864,10 +926,10 @@ function renderQueue() {
   list.innerHTML = q.map((t, i) => {
     const c = S.cues[t.id] || {}, nm = names(t);
     const sub = t.err ? (t.err === 'start' ? 'Didn’t start. Retry or remove.' : (t.err === 101 || t.err === 150 ? 'Blocked outside YouTube. Find another version.' : 'Can’t play this one.'))
-      : [nm.artist, c.start ? 'starts ' + fmt(c.start) : ''].filter(Boolean).join(' · ');
+      : [nm.artist, c.start ? 'starts ' + fmt(c.start) : '', c.out ? 'mixes out ' + fmt(c.out) : ''].filter(Boolean).join(' · ');
     const ib = (a, label, wide) => `<button class="ib${wide ? ' wide' : ''}" type="button" data-a="${a}" title="${esc(label)}" aria-label="${esc(label)}">${IC[a === 'rm' ? 'x' : a]}</button>`;
     const move = t.err || i <= firstOk ? '' : i === firstOk + 1 ? ib('top', T.rowNext) : ib('up', T.rowUp) + ib('top', T.rowNext, true);
-    return `<li class="row${t.err ? ' err' : ''}" draggable="true" data-u="${esc(t.u)}"><img class="th" src="${thumb(t.id)}" alt="" loading="lazy" draggable="false"><div class="meta"><b>${i === firstOk ? '<span class="nx">Next</span>' : ''}${esc(nm.song || 'Loading title…')}</b><span>${esc(sub)}</span></div><div class="acts">${t.err === 'start' ? '<button class="btn sm" type="button" data-a="retry">Retry</button>' : move}${ib('rm', T.rowRemove)}</div></li>`;
+    return `<li class="row${t.err ? ' err' : ''}" draggable="true" data-u="${esc(t.u)}"><img class="th" src="${thumb(t.id)}" alt="" loading="lazy" draggable="false"><div class="meta"><b>${i === firstOk ? '<span class="nx">Next</span>' : ''}${esc(nm.song || 'Loading title…')}</b><span>${t.auto ? `<span class="ap" title="${esc(T.autoTag[1])}">${esc(T.autoTag[0])}</span>` : ''}${esc(sub)}</span></div><div class="acts">${t.err === 'start' ? '<button class="btn sm" type="button" data-a="retry">Retry</button>' : move}${ib('rm', T.rowRemove)}</div></li>`;
   }).join('');
 }
 function renderHistory() {
@@ -889,8 +951,9 @@ function statusText() {
   if (!live) return nextUp() ? 'Ready. Press Start to drop the first song.' : 'Paste a link to queue your first song.';
   if (mixing) { const n = short(mixing.t); return mixing.phase === 'wait' ? `Cueing “${n}”…` : mixing.phase === 'land' ? `Dropping “${n}”…` : `${mixing.st.name} into “${n}”…`; }
   const d = D[live], n = nextUp();
-  if (!n) return d.st === 0 ? 'The queue ran out. Add a song and it starts right away.' : 'Nothing queued after this song.';
-  return `Up next: “${short(n)}”`;
+  const why = S.set.fill === 'off' ? 'off' : 'none';
+  if (!n) return d.st === 0 ? T.ranOut[why] : T.lastSong[why];
+  return T.upNext(short(n), n.auto);
 }
 /* the small line on the Mix button: what a press does, or when Auto-mix will do it */
 function mixSubText() {
@@ -1095,8 +1158,28 @@ $('#copySet').addEventListener('click', () => {
   copy(played.map(t => `${names(t).song || 'Untitled'} — ${names(t).artist}  https://music.youtube.com/watch?v=${t.id}`).join('\n'), 'Set list copied.');
 });
 $('#shuffle').addEventListener('click', () => {
-  const q = S.queue; for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
+  const q = S.queue.filter(t => !t.auto); S.queue = q.concat(S.queue.filter(t => t.auto)); // automatic picks stay last
+  for (let i = q.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; }
   save(); renderQueue(); syncStandby(); if (q.length > 1) toast('Shuffled.');
+});
+function renderFill() {
+  const f = S.set.fill, n = (S.set.fillIds || []).length;
+  $('#fill').value = f; $('#fillRow').hidden = f !== 'list';
+  $('#fillSub').textContent = f === 'list' ? T.fillSub.list(n) : T.fillSub[f];
+}
+$('#fill').addEventListener('change', e => {
+  S.set.fill = e.target.value; S.queue = S.queue.filter(t => !t.auto); passed.clear();
+  save(); renderFill(); renderQueue(); syncStandby(); paint();
+});
+$('#fillf').addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = parseLink($('#fillUrl').value);
+  if (!r || r.type !== 'ytlist') { toast('Paste a playlist link from YouTube or YouTube Music.'); return; }
+  toast('Importing the playlist…');
+  const ids = await importPlaylist(r.list); if (!ids.length) return;
+  S.set.fillIds = ids.slice(0, 200); S.set.fill = 'list'; $('#fillUrl').value = '';
+  S.queue = S.queue.filter(t => !t.auto); passed.clear();
+  save(); renderFill(); renderQueue(); syncStandby(); paint(); toast(T.fillSaved(S.set.fillIds.length));
 });
 function updateHint() {
   $('#q').placeholder = S.set.key ? 'Paste a song link, or search' : 'Paste a song link';
@@ -1110,7 +1193,7 @@ document.body.classList.toggle('ios', IOS);
 if (!S.history.length && !TOUCH) $('#help').open = true;
 if (location.protocol === 'file:') setNote('file', '<b>Open Booth from a web address, not as a file.</b> YouTube won’t play inside a page opened straight from disk. Quick fix: in Terminal, <code>cd</code> to this folder, run <code>python3 -m http.server 8000</code>, then open <code>localhost:8000/booth.html</code>. Or put it on GitHub Pages.');
 if (IOS) setNote('ios', '<b>On iPhone and iPad, mixes become clean cuts.</b> Safari won’t let web pages change volume, so real fades need a laptop or an Android phone.', 'info');
-renderStyles(); updateHint(); render();
+renderStyles(); renderFill(); updateHint(); render();
 if (window.YT && YT.Player) initPlayers();
 window.__booth = {D, S, get live() { return live; }, get mixing() { return mixing; }, mixNow, addFromText, parseLink};
 }
