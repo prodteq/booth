@@ -98,6 +98,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);grid-t
 .status{flex:1;font-size:var(--t-s);color:var(--mute);line-height:1.4}
 .to .status{min-height:2.8em}
 .to #skipNext,.to .now,.to .nowline{display:none}
+/* the live song stopped without the host asking (YouTube, an ad, or a pause in Take over): say so on the screen, one tap to resume */
+.paused{display:none}
+.host .paused{grid-area:screen;position:relative;z-index:3;display:grid;place-content:center;justify-items:center;gap:var(--s2);border-radius:var(--r-l);background:#000000a6;color:#ffffffc4;font-size:var(--t-s)}
+.paused .btn,.paused .btn:hover{background:#fff;color:#111112;border-color:transparent}
+body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 
 /* the Mix key: the one lit, physical control */
 .mixbtn{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s2);min-height:100px;padding:0 var(--s5);border:0;border-radius:var(--r-l);background:linear-gradient(var(--go-hi),var(--go) 42%,var(--go-lo));color:var(--go-ink);cursor:pointer;font-weight:var(--w2);font-stretch:var(--wide);font-size:30px;line-height:1;letter-spacing:-.01em;box-shadow:inset 0 1px 0 #ffffffa6,inset 0 -3px 0 #0000002e,0 1px 2px #00000059,0 12px 24px -14px #0000008c;transition:transform var(--d1) var(--ease),box-shadow var(--d1) var(--ease)}
@@ -321,7 +326,9 @@ body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest 
   /* phone host: Mix key, now and next, then the queue */
   .host .console{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"mix mix" "screen now" "line line" "next next";column-gap:var(--s4)}
   .host .mixbtn{width:100%;min-height:96px;margin:0 0 var(--s5)}
-  .host .vid{border-radius:var(--r-m)}
+  .host .vid,.host .paused{border-radius:var(--r-m)}
+  .paused>span,.paused .lbl{display:none}
+  .paused .btn{width:44px;padding:0}
   .host .now{padding-top:0;align-self:center}
   .host .nt{font-size:var(--t-l);-webkit-line-clamp:2}
   .host .na{margin-top:2px;font-size:var(--t-s)}
@@ -397,6 +404,7 @@ body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest 
 
   <div class="nowline"><span id="nowCur">0:00</span><div class="line" id="nowLine" aria-hidden="true"><i></i><span class="mk start"></span><span class="mk auto"></span></div><span id="nowRem">-0:00</span></div>
   <div class="now" id="now"><h1 class="nt idle" id="nowTitle">Nothing playing yet</h1><p class="na" id="nowArtist"></p></div>
+  <div class="paused" id="paused" hidden><span>Paused</span><button class="btn" type="button" id="resume" aria-label="Paused. Resume"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span class="lbl">Resume</span></button></div>
 </section>
 
 <section class="queue" aria-label="Queue">
@@ -1616,6 +1624,7 @@ function paint() {
   $('#mixLabel').textContent = !live ? 'Start' : mixing ? (mixing.phase === 'run' ? 'Land it' : 'Mixing…') : 'Mix';
   $('#mix').style.setProperty('--p', mixing && mixing.phase === 'run' ? ((mixing.p || 0) * 100).toFixed(1) + '%' : '0%');
   $('#skipNext').hidden = !live || !!mixing || !nextUp();
+  $('#paused').hidden = !(live && D[live].t && D[live].st === 2 && !mixing);
   /* the host view and Big screen show one screen: the live deck, or deck A before the first song */
   const hk = live || 'A', ht = D[hk].t, hv = P[hk], n = mixing ? mixing.t : nextUp();
   if (!takeover()) { setNow(ht); txt($('#nowCur'), fmt(hv.cur)); txt($('#nowRem'), '-' + fmt(hv.dur - hv.cur)); marks($('#nowLine'), hv); }
@@ -1676,6 +1685,7 @@ function openSheet(help) { if (!sheet.open) sheet.showModal(); if (help) $('#hel
 /* ---------- events ---------- */
 const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|password|url|email)$/.test(el.type)));
 $('#mix').addEventListener('click', e => { e.currentTarget.blur(); mixNow(); });
+$('#resume').addEventListener('click', () => { if (live) { safe(() => D[live].p.playVideo()); requestWake(); } $('#paused').hidden = true; });
 $('#stMix').addEventListener('click', () => mixNow());
 $('#stExit').addEventListener('click', () => toggleStage(false));
 $('#stageBtn').addEventListener('click', () => toggleStage(true));
