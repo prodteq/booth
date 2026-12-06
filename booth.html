@@ -247,7 +247,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .how li::marker{color:var(--mute)}
 .set{display:grid;gap:var(--s2)}
 .set+.set{margin-top:var(--s5)}
-.set label{font-weight:var(--w2);font-size:var(--t-s)}
+.set label,.set .lb{font-weight:var(--w2);font-size:var(--t-s)}
 .set select{min-height:44px;padding:0 var(--s3);border-radius:var(--r-m);border:1px solid var(--line2);background:var(--bg);font-size:var(--t-m)}
 .set .dbtns{margin-top:var(--s2)}
 
@@ -443,24 +443,17 @@ body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest 
         <div class="add" id="fillRow"><input id="fillUrl" type="text" placeholder="Paste a playlist link" aria-label="Playlist link" spellcheck="false"><button class="btn" type="submit">Save</button></div>
         <p class="sub" id="fillSub" style="margin:0"></p>
       </form>
-      <form class="set" id="keyf" autocomplete="off">
-        <label for="key">YouTube API key <span class="sub">(optional)</span></label>
-        <div class="add"><input id="key" type="password" placeholder="AIza…" spellcheck="false"><button class="btn" type="submit">Save</button></div>
-        <p class="sub" style="margin:0">Turns on search and Apple Music links. Free: in Google Cloud, create a project, enable “YouTube Data API v3”, then create an API key. The key stays in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
+      <div class="set" role="group" aria-labelledby="qtoolsL">
+        <span class="lb" id="qtoolsL">Queue</span>
         <div class="dbtns"><button class="btn sm" type="button" id="copyQ">Copy queue links</button><button class="btn sm" type="button" id="clearQ">Clear queue</button><button class="btn sm" type="button" id="clearH">Clear played</button><button class="btn sm" type="button" id="clearC">Forget start points</button></div>
-      </form>
-      <form class="set" id="relayf" autocomplete="off">
-        <label for="relay">Guest relay</label>
-        <div class="add"><input id="relay" type="text" inputmode="url" placeholder="https://ntfy.sh" spellcheck="false"><button class="btn" type="submit">Save</button></div>
-        <p class="sub" style="margin:0">Guests’ requests travel encrypted through this ntfy server. Leave it empty for the free public one, or use your own. Applies the next time you open the party.</p>
-      </form>
+      </div>
     </section>
     <section id="help">
       <h3>How to run the party</h3>
       <ul class="how">
         <li><b>Plug the laptop into the speaker</b> and open Booth in Chrome or Edge. On an iPhone or iPad, mixes become clean cuts: Safari blocks volume control for web pages.</li>
         <li><b>Add songs from your phone.</b> In YouTube Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone. Playlist links import the whole list.</li>
-        <li><b>Apple Music links</b> work too once you save a YouTube key above. Booth finds the same song on YouTube.</li>
+        <li><b>Apple Music links</b> work too once you save a YouTube key under Advanced below. Booth finds the same song on YouTube.</li>
         <li><b>Mix.</b> Booth blends each song into the next, and the Mix key counts down to it. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now.</li>
         <li><b>Change what plays.</b> Skip passes over the next song. In the queue, move a song up, play it next or remove it. Every removal can be undone.</li>
         <li><b>Guests add songs</b> by scanning the code under Invite. Each guest can have a couple of songs waiting. Theirs play after what’s already queued and before Booth’s Auto picks. You can pause requests or remove any song.</li>
@@ -471,6 +464,19 @@ body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest 
         <li><b>On the TV,</b> Big screen plays the video full-screen with the song name large, and crossfades with the audio. On a keyboard, press <kbd>F</kbd>.</li>
         <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser.</li>
       </ul>
+    </section>
+    <section id="advanced">
+      <h3>Advanced</h3>
+      <form class="set" id="keyf" autocomplete="off">
+        <label for="key">YouTube API key <span class="sub">(optional)</span></label>
+        <div class="add"><input id="key" type="password" placeholder="AIza…" spellcheck="false"><button class="btn" type="submit">Save</button></div>
+        <p class="sub" style="margin:0">Turns on search and Apple Music links. Free: in Google Cloud, create a project, enable “YouTube Data API v3”, then create an API key. The key stays in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
+      </form>
+      <form class="set" id="relayf" autocomplete="off">
+        <label for="relay">Guest relay</label>
+        <div class="add"><input id="relay" type="text" inputmode="url" placeholder="https://ntfy.sh" spellcheck="false"><button class="btn" type="submit">Save</button></div>
+        <p class="sub" style="margin:0">Guests’ requests travel encrypted through this ntfy server. Leave it empty for the free public one, or use your own. Applies the next time you open the party.</p>
+      </form>
     </section>
   </div>
 </dialog>
