@@ -27,3 +27,7 @@ Then open http://localhost:8000/booth.html in Chrome. Opening the file directly 
 - iPhone Safari blocks web volume control, so phone hosts fall back to clean cuts. Use a laptop or Android as the host.
 - Use Chrome or Edge for hosting; Safari's autoplay policy can block the standby deck.
 - Some uploaders block embedded playback; Booth skips those automatically.
+
+## License
+
+[MIT](LICENSE). Contributions are accepted under the same license.
