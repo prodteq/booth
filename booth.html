@@ -1794,6 +1794,14 @@ function setRelay(st) {
 /* a guest's request the host turned down, or a guest song the host removed: guests see why */
 const inflightReq = new Map();
 let lookupHits = [];
+// a guest lookup costs 100 of the host's 10,000 daily YouTube units, and guest ids can be made up, so the day budget is the real cap
+const LOOKUP_DAY = 30, LOOKUP_MIN = 4, LOOKUP_GUEST = 3;
+const lookupDay = () => new Date().toISOString().slice(0, 10);
+const lookupUse = () => { const u = store.get('lookups', null); return u && u.d === lookupDay() && Number.isInteger(u.n) ? u.n : 0; };
+const lookupLeft = () => Math.max(0, LOOKUP_DAY - lookupUse());
+const lookupSpend = () => store.set('lookups', {d: lookupDay(), n: lookupUse() + 1});
+const lookupBy = new Map(), lookupCache = new Map();
+const guestSearch = () => hasYtApi() && lookupLeft() > 0;
 function refuse(r, why) { party.x = [[r, why], ...party.x.filter(e => e[0] !== r)].slice(0, 12); saveParty(); publishSoon(); }
 function guestCount(g) {
   let inf = 0; for (const gg of inflightReq.values()) if (gg === g) inf++;
@@ -1826,25 +1834,34 @@ async function onGuest(text, id) {
   let vid = ytOkId ? o.i : '', preTitle = '', preAuthor = '', preDur = '';
   if (!vid) {
     if (!hasYtApi()) return refuse(r, 'nolookup');
-    lookupHits = lookupHits.filter(t => now - t < 60000);
-    if (lookupHits.length >= 15) return refuse(r, 'busy');
-    lookupHits.push(now);
-    inflightReq.set(r, g);
-    try {
-      let query = qStr;
-      if (spOk) {
-        const m = await spotifyMeta(o.sp); if (!m) return refuse(r, 'nomatch');
-        query = m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`;
-      } else if (amOk) {
-        const m = await appleMeta(o.am, o.cc); if (!m) return refuse(r, 'nomatch');
-        query = [m.artist, m.track].filter(Boolean).join(' ');
-      }
-      const hit = await ytPickBest(query);
-      if (P !== p) return;
-      if (!hit || !VALID.test(hit.id)) return refuse(r, 'nomatch');
-      vid = hit.id; preTitle = hit.title || ''; preAuthor = hit.author || ''; preDur = hit.dur || '';
-    } catch { if (P === p) refuse(r, 'nomatch'); return; }
-    finally { inflightReq.delete(r); }
+    const qKey = s => 'q:' + s.toLowerCase().replace(/\s+/g, ' ').trim();
+    const key = spOk ? 'sp:' + o.sp : amOk ? 'am:' + o.am : qKey(qStr);
+    let hit = lookupCache.get(key);
+    if (!lookupCache.has(key)) {
+      if (!lookupLeft()) return refuse(r, 'spent');
+      if ((lookupBy.get(g) || 0) >= LOOKUP_GUEST) return refuse(r, 'searches');
+      lookupHits = lookupHits.filter(t => now - t < 60000);
+      if (lookupHits.length >= LOOKUP_MIN) return refuse(r, 'busy');
+      lookupHits.push(now); lookupBy.set(g, (lookupBy.get(g) || 0) + 1);
+      inflightReq.set(r, g);
+      try {
+        let query = qStr;
+        if (spOk) {
+          const m = await spotifyMeta(o.sp); if (!m) return refuse(r, 'nomatch');
+          query = m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`;
+        } else if (amOk) {
+          const m = await appleMeta(o.am, o.cc); if (!m) return refuse(r, 'nomatch');
+          query = [m.artist, m.track].filter(Boolean).join(' ');
+        }
+        if (lookupCache.has(qKey(query))) hit = lookupCache.get(qKey(query));
+        else { lookupSpend(); hit = await ytPickBest(query); lookupCache.set(qKey(query), hit || null); }
+        lookupCache.set(key, hit || null);
+      } catch { if (P === p) refuse(r, 'nomatch'); return; }
+      finally { inflightReq.delete(r); }
+    }
+    if (P !== p) return;
+    if (!hit || !VALID.test(hit.id)) return refuse(r, 'nomatch');
+    vid = hit.id; preTitle = hit.title || ''; preAuthor = hit.author || ''; preDur = hit.dur || '';
     if (party.paused) return refuse(r, 'paused');
     if (guestCount(g) >= party.limit) return refuse(r, 'full');
     if (S.queue.filter(q => q.g).length >= 40) return refuse(r, 'busy');
@@ -1865,7 +1882,7 @@ function partyState() {
   const x = party.x.slice(), w = [];
   all.forEach((t, i) => { if (i >= 8 && t.r) w.push([t.r, i]); });
   S.queue.forEach(t => { if (t.r && t.err) { if (t.err === 'start') w.push([t.r, -1]); else x.unshift([t.r, 'err']); } });
-  return {v: 1, st: party.paused ? 'paused' : 'open', l: party.limit, s: hasYtApi() ? 1 : 0, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
+  return {v: 1, st: party.paused ? 'paused' : 'open', l: party.limit, s: guestSearch() ? 1 : 0, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
 }
 /* at most one message every few seconds, and only when something changed: the relay counts every one */
 function publishSoon(ms = 3000) { if (invite.open) renderInvite(); if (P && !pubT) pubT = setTimeout(() => { pubT = 0; publishNow(); }, ms); }
@@ -1902,7 +1919,7 @@ function renderInvite() {
   if (qrFor !== link) { qrFor = link; qrCode = qrSvg(link); $('#invQr').innerHTML = qrCode; $('#stQr').innerHTML = qrCode; }
   $('#invLink').textContent = link.replace(/^https?:\/\//, '');
   $('#invPause').checked = party.paused; $('#invLimit').value = String(party.limit);
-  const n = S.queue.filter(t => t.g && !t.err).length, waiting = n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '';
+  const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
   const [cls, msg] = relaySt === 'down' ? ['down', 'Can’t reach the relay. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. Guests can add songs.' + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
   const mn = $('#invMatchNote');
@@ -1914,7 +1931,7 @@ function renderInvite() {
 const G = Object.assign({g: '', n: '', room: '', reqs: []}, store.get('guest', {}) || {});
 let GS = {q: 0, st: 'wait', l: 2, s: false, now: null, up: [], w: new Map(), x: new Map()}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now(), gSug = [], gSugIdx = -1, gSugSeq = 0, gSugT = 0;
 const saveG = () => store.set('guest', G);
-const WHY = {paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.', nomatch: 'Couldn’t find a playable match on YouTube. Try pasting a YouTube link.', nolookup: 'The host hasn’t turned on song matching yet. Paste a YouTube link instead.'};
+const WHY = {paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.', nomatch: 'Couldn’t find a playable match on YouTube. Try pasting a YouTube link.', nolookup: 'The host hasn’t turned on song matching yet. Paste a YouTube link instead.', spent: 'Song search is used up for today. Paste a YouTube link instead.', searches: 'You’ve used your song searches. Paste a YouTube link instead.'};
 const gMsg = (s, bad) => { const el = $('#gMsg'); el.textContent = s || ''; el.classList.toggle('bad', !!bad); gMsg.at = Date.now(); };
 async function guestBoot() {
   document.body.className = 'guest'; document.title = 'Booth · add a song';
