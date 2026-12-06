@@ -189,7 +189,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .queue{grid-area:queue;position:sticky;top:var(--s4);max-height:calc(100svh - 92px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);padding:var(--s3) var(--s4) var(--s4)}
 .ph{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s3)}
 .seg{display:flex;gap:2px;padding:2px;border-radius:var(--r-m);background:var(--raised)}
-.seg button{min-height:36px;padding:0 var(--s3);border:0;border-radius:8px;background:transparent;color:var(--mute);font-size:var(--t-s);font-weight:var(--w2);cursor:pointer;transition:background-color var(--d1),color var(--d1)}
+.seg button{min-height:40px;padding:0 var(--s3);border:0;border-radius:8px;background:transparent;color:var(--mute);font-size:var(--t-s);font-weight:var(--w2);cursor:pointer;transition:background-color var(--d1),color var(--d1)}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--e1)}
 .seg .n{margin-left:6px;font-weight:var(--w1);color:var(--mute);font-variant-numeric:tabular-nums}
 .add{display:flex;gap:var(--s2)}
@@ -243,7 +243,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 /* overlays */
 .toast{position:fixed;left:50%;bottom:var(--s5);transform:translate(-50%,12px);opacity:0;pointer-events:none;z-index:100;display:flex;align-items:center;gap:var(--s3);max-width:min(560px,calc(100% - 24px));padding:10px 10px 10px var(--s4);border-radius:var(--r-m);background:light-dark(#111112,#232326);color:#f4f3f0;border:1px solid light-dark(transparent,#ffffff17);font-size:var(--t-s);box-shadow:var(--e2);visibility:hidden;transition:opacity var(--d2) var(--ease),transform var(--d2) var(--ease),visibility 0s var(--d2)}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto;visibility:visible;transition-delay:0s}
-.toast a,.toast button{flex:none;border:0;border-radius:var(--r-s);background:var(--go);color:var(--go-ink);font-weight:var(--w2);min-height:36px;padding:0 var(--s3);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none;font-size:var(--t-s)}
+.toast a,.toast button{flex:none;border:0;border-radius:var(--r-s);background:var(--go);color:var(--go-ink);font-weight:var(--w2);min-height:40px;padding:0 var(--s3);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none;font-size:var(--t-s)}
 .ghost{position:fixed;left:-10000px;top:0;width:200px;height:200px;overflow:hidden}
 body.dropping::after{content:"Drop to queue";position:fixed;inset:12px;z-index:90;display:grid;place-items:center;border:2px dashed var(--ink);border-radius:var(--r-l);background:color-mix(in srgb,var(--bg) 84%,transparent);font-size:30px;font-weight:var(--w2);font-stretch:var(--wide);pointer-events:none}
 body.ios .styles,body.ios .len{display:none}
