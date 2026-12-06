@@ -545,7 +545,7 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
         <li><b>Plug the laptop into the speaker</b> and open Booth in Chrome or Edge. On an iPhone or iPad, mixes become clean cuts: Safari blocks volume control for web pages.</li>
         <li><b>Search or browse inside Booth.</b> Type any song or artist above for live YouTube suggestions, or connect Google above to load your YouTube Music playlists and Liked Music in the Library tab.</li>
         <li><b>Paste links from anywhere.</b> In YouTube Music, Spotify or Apple Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone.</li>
-        <li><b>Save the night’s set list.</b> In the Played tab, tap “Save to YouTube” to save everything played as an unlisted playlist on your YouTube account.</li>
+        <li><b>Save the night’s set list.</b> In the Played tab, tap “Save to YouTube” to save everything played as an unlisted playlist on your YouTube account. Signing in only lets Booth read; Google asks once more before Booth creates the playlist.</li>
         <li><b>Mix.</b> Booth blends each song into the next, and the Mix key counts down to it. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now.</li>
         <li><b>Change what plays.</b> Skip passes over the next song. In the queue, move a song up, play it next or remove it. Every removal can be undone.</li>
         <li><b>Guests add songs</b> by scanning the code under Invite. They can paste YouTube, Spotify or Apple Music links, or search by song name when Google or a YouTube key is connected. You can pause requests or remove any song.</li>
@@ -1176,14 +1176,17 @@ const fetchT = (url, ms = 6000, opt = {}) => { const c = new AbortController(); 
 /* ---------- Google Sign-In + YouTube Data API v3 ---------- */
 const sget = () => { try { const v = sessionStorage.getItem('booth.gauth'); return v ? JSON.parse(v) : {}; } catch { return {}; } };
 const sset = v => { try { if (v) sessionStorage.setItem('booth.gauth', JSON.stringify(v)); else sessionStorage.removeItem('booth.gauth'); } catch {} };
-let ytAuth = Object.assign({token: '', exp: 0, name: '', thumb: '', likesId: ''}, sget());
+// sign in read-only; ask for write access only when the host saves a set list
+const YT_READ = 'https://www.googleapis.com/auth/youtube.readonly', YT_WRITE = 'https://www.googleapis.com/auth/youtube';
+let ytAuth = Object.assign({token: '', exp: 0, name: '', thumb: '', likesId: '', scope: ''}, sget());
 const ytTokenOk = () => !!(ytAuth.token && Date.now() < ytAuth.exp - 15000);
+const ytCanWrite = () => ytTokenOk() && String(ytAuth.scope || '').split(' ').includes(YT_WRITE);
 const hasYtApi = () => ytTokenOk() || !!S.set.key;
 let myPlaylists = [], myPlaylistsLoaded = false, myPlaylistsLoading = false, libView = null, curTab = 'queue';
 
 function clearGoogleAuth(expired) {
   const tok = ytAuth.token;
-  ytAuth = {token: '', exp: 0, name: '', thumb: '', likesId: ''}; sset(null);
+  ytAuth = {token: '', exp: 0, name: '', thumb: '', likesId: '', scope: ''}; sset(null);
   myPlaylists = []; myPlaylistsLoaded = false;
   if (libView && (libView.id === '__likes' || libView.mine)) libView = null;
   if (!expired && tok && window.google && google.accounts && google.accounts.oauth2) safe(() => google.accounts.oauth2.revoke(tok, () => {}));
@@ -1232,7 +1235,7 @@ function ensureGsi() {
   });
   return gsiP;
 }
-async function connectGoogle(afterFn) {
+async function connectGoogle(afterFn, write) {
   const cid = (S.set.clientId || '').trim();
   if (!cid || !/\.apps\.googleusercontent\.com$/i.test(cid)) {
     openSheet(false, 'googleSec');
@@ -1246,14 +1249,16 @@ async function connectGoogle(afterFn) {
   }
   const client = google.accounts.oauth2.initTokenClient({
     client_id: cid,
-    scope: 'https://www.googleapis.com/auth/youtube',
+    scope: write ? YT_WRITE : YT_READ,
+    include_granted_scopes: true,
     callback: async resp => {
       if (!resp || resp.error || !resp.access_token) {
         if (resp && resp.error && resp.error !== 'popup_closed_by_user') toast('Google Sign-In failed: ' + resp.error);
         return;
       }
-      ytAuth = {token: resp.access_token, exp: Date.now() + ((+resp.expires_in || 3600) * 1000), name: 'YouTube account', thumb: '', likesId: ''};
+      ytAuth = {token: resp.access_token, exp: Date.now() + ((+resp.expires_in || 3600) * 1000), name: 'YouTube account', thumb: '', likesId: '', scope: String(resp.scope || '')};
       sset(ytAuth);
+      if (write && !ytCanWrite()) afterFn = () => toast('Saving the set list needs permission to create a playlist on your YouTube account.');
       try {
         const ch = await api('channels', {part: 'snippet,contentDetails', mine: 'true'});
         const it = ch.items && ch.items[0];
@@ -1599,7 +1604,7 @@ async function saveSetToYouTube() {
   if (live && D[live].t) raw.push(D[live].t);
   const seen = new Set(), played = raw.filter(t => t && VALID.test(t.id) && !seen.has(t.id) && seen.add(t.id));
   if (!played.length) { toast('Nothing played yet.'); return; }
-  if (!ytTokenOk()) { connectGoogle(() => saveSetToYouTube()); return; }
+  if (!ytCanWrite()) { connectGoogle(() => saveSetToYouTube(), true); return; }
   const btn = $('#saveYt'); savingYt = true; btn.disabled = true; btn.textContent = 'Creating…';
   try {
     const dt = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', year: 'numeric'}).format(new Date());
