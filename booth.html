@@ -521,7 +521,7 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
       <form class="set" id="keyf" autocomplete="off">
         <label for="key">YouTube API key <span class="sub">(optional, search without sign-in)</span></label>
         <div class="add"><input id="key" type="password" placeholder="AIza…" spellcheck="false"><button class="btn" type="submit">Save</button></div>
-        <p class="sub" style="margin:0">Turns on in-app search and Apple Music matching without signing in. Kept only in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
+        <p class="sub" style="margin:0">Turns on in-app search and Spotify or Apple Music matching without signing in. Kept only in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
       </form>
     </section>
     <section id="help">
@@ -529,11 +529,11 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
       <ul class="how">
         <li><b>Plug the laptop into the speaker</b> and open Booth in Chrome or Edge. On an iPhone or iPad, mixes become clean cuts: Safari blocks volume control for web pages.</li>
         <li><b>Search or browse inside Booth.</b> Type any song or artist above for live YouTube suggestions, or connect Google above to load your YouTube Music playlists and Liked Music in the Library tab.</li>
-        <li><b>Paste links from anywhere.</b> In YouTube Music or Apple Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone.</li>
+        <li><b>Paste links from anywhere.</b> In YouTube Music, Spotify or Apple Music, tap Share → Copy link, then paste it here: <kbd>⌘V</kbd> on a Mac, <kbd>Ctrl+V</kbd> on Windows or Linux, or tap the field and paste on a phone.</li>
         <li><b>Save the night’s set list.</b> In the Played tab, tap “Save to YouTube” to save everything played as an unlisted playlist on your YouTube account.</li>
         <li><b>Mix.</b> Booth blends each song into the next, and the Mix key counts down to it. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now.</li>
         <li><b>Change what plays.</b> Skip passes over the next song. In the queue, move a song up, play it next or remove it. Every removal can be undone.</li>
-        <li><b>Guests add songs</b> by scanning the code under Invite. Each guest can have a couple of songs waiting. Theirs play after what’s already queued and before Booth’s Auto picks. You can pause requests or remove any song.</li>
+        <li><b>Guests add songs</b> by scanning the code under Invite. They can paste YouTube, Spotify or Apple Music links, or search by song name when Google or a YouTube key is connected. You can pause requests or remove any song.</li>
         <li><b>The music keeps going.</b> When the queue runs out, Booth adds a song from your Played list, marked Auto in the queue. Change this above.</li>
         <li><b>Take over</b> shows both decks, the crossfader, the six transition styles, volume and fade length. Press Done to hand back; the music and the queue carry on.</li>
         <li><b>Skip slow intros.</b> In Take over, when the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
@@ -558,15 +558,16 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
   <div class="sbody">
     <section id="invOff">
       <h3>Let guests add songs</h3>
-      <p class="sub">Guests scan a code with their phone camera and paste songs from YouTube Music. No app, no sign-in. Each guest can have a couple of songs waiting, and theirs play before Booth’s Auto picks.</p>
+      <p class="sub">Guests scan a code with their phone camera and search songs or paste links from YouTube Music, Spotify or Apple Music. No app, no sign-in. Each guest can have a couple of songs waiting, and theirs play before Booth’s Auto picks.</p>
       <div class="dbtns" style="margin-top:var(--s4)"><button class="btn go" type="button" id="invOpen">Open the party</button></div>
-      <p class="sub">Song links, titles and first names travel through <span id="invRelay">ntfy.sh</span>, a free public relay, encrypted so the relay can’t read them.</p>
+      <p class="sub">Song requests and first names travel through <span id="invRelay">ntfy.sh</span>, a free public relay, encrypted so the relay can’t read them.</p>
     </section>
     <div id="invOn" hidden>
       <section>
         <div class="invq" id="invQr"></div>
         <div class="invlink"><code id="invLink"></code><button class="btn sm" type="button" id="invCopy">Copy link</button></div>
         <p class="sub" id="invState" aria-live="polite"></p>
+        <p class="sub" id="invMatchNote"></p>
         <p class="sub" id="invLocal" hidden>This page is on a local address, so guests’ phones can’t open the link. Put Booth on GitHub Pages and invite from there.</p>
       </section>
       <section>
@@ -586,7 +587,8 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
   <section class="gcard">
     <h2>Add a song</h2>
     <input class="gname" id="gName" type="text" maxlength="20" autocomplete="given-name" placeholder="Your first name (optional)" aria-label="Your first name, optional">
-    <form class="add" id="gAdd" autocomplete="off"><input id="gq" type="text" inputmode="url" placeholder="Paste a song link" enterkeyhint="go" aria-label="Song link" spellcheck="false"><button class="btn go" type="submit" id="gGo">Add</button></form>
+    <form class="add" id="gAdd" autocomplete="off"><input id="gq" type="text" placeholder="Search a song, or paste a link" enterkeyhint="go" aria-label="Search a song or paste a link" aria-autocomplete="list" aria-controls="gResults" spellcheck="false"><button class="btn go" type="submit" id="gGo">Add</button></form>
+    <ul class="results" id="gResults" role="listbox" hidden style="margin:0"></ul>
     <p class="gmsg" id="gMsg" role="status" aria-live="polite"></p>
     <p class="hint" id="gHint"></p>
     <div class="dbtns"><a class="btn" id="gFind" href="https://music.youtube.com/" target="_blank" rel="noopener">Find a song on YouTube Music</a></div>
@@ -660,18 +662,22 @@ const fmtIso = s => {
   const h = +m[1] || 0, mn = +m[2] || 0, sc = String(+m[3] || 0).padStart(2, '0');
   return h ? `${h}:${String(mn).padStart(2, '0')}:${sc}` : `${mn}:${sc}`;
 };
+const isoSecs = s => {
+  const m = String(s || '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+};
 /* words that change with the device or carry a value */
 const T = {
   hint: {
-    mac: 'Paste YouTube Music, YouTube or Apple Music links anywhere on this page with <kbd>⌘V</kbd>, or drag them in.',
-    desktop: 'Paste YouTube Music, YouTube or Apple Music links anywhere on this page with <kbd>Ctrl+V</kbd>, or drag them in.',
-    touch: 'Tap the field above and paste a YouTube Music, YouTube or Apple Music link.'
+    mac: 'Paste YouTube Music, Spotify or Apple Music links anywhere with <kbd>⌘V</kbd>, or drag them in.',
+    desktop: 'Paste YouTube Music, Spotify or Apple Music links anywhere with <kbd>Ctrl+V</kbd>, or drag them in.',
+    touch: 'Tap the field above and paste a YouTube Music, Spotify or Apple Music link.'
   },
   emptyTitle: 'Nothing queued yet.',
   emptyBody: {
-    mac: 'On your phone, tap Share → Copy link in YouTube Music, then press <kbd>⌘V</kbd> here. A link copied on an iPhone pastes on the Mac.',
-    desktop: 'On your phone, tap Share → Copy link in YouTube Music, then paste here with <kbd>Ctrl+V</kbd>.',
-    touch: 'Copy a link in YouTube Music or Apple Music (Share → Copy link), then tap the field above and paste.'
+    mac: 'Copy a link in YouTube Music, Spotify or Apple Music, then press <kbd>⌘V</kbd> here.',
+    desktop: 'Copy a link in YouTube Music, Spotify or Apple Music, then paste here with <kbd>Ctrl+V</kbd>.',
+    touch: 'Copy a link in YouTube Music, Spotify or Apple Music, then tap the field above and paste.'
   },
   mixSub: {key: 'space bar', auto: time => `auto in ${time}`, blank: 'add a song first'},
   removed: song => `Removed “${song}”.`,
@@ -1085,6 +1091,8 @@ if (!GUEST) {
 /* ---------- adding songs ---------- */
 function parseLink(raw) {
   const s = String(raw).trim().replace(/^<|>$/g, '');
+  const spUri = s.match(/^spotify:track:([A-Za-z0-9]{22})$/i);
+  if (spUri) return {type: 'sp', id: spUri[1]};
   if (!/[./]/.test(s)) return null;
   let u; try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); } catch { return null; }
   const h = u.hostname.toLowerCase();
@@ -1102,7 +1110,13 @@ function parseLink(raw) {
     if (/\/(album|playlist)\//.test(u.pathname)) return {type: 'amalbum'};
     return null;
   }
-  if (/(^|\.)spotify\.com$/.test(h)) return {type: 'spotify'};
+  if (/(^|\.)spotify\.com$/.test(h)) {
+    const m = u.pathname.match(/^(?:\/intl-[a-z-]+)?(?:\/embed)?\/track\/([A-Za-z0-9]{22})/i);
+    if (m) return {type: 'sp', id: m[1]};
+    if (/\/(album|playlist|artist)\//i.test(u.pathname)) return {type: 'spalbum'};
+    return {type: 'spotify'};
+  }
+  if (/^(spotify\.link|spoti\.fi)$/.test(h)) return {type: 'spshort'};
   return null;
 }
 async function addFromText(text, next) {
@@ -1113,8 +1127,10 @@ async function addFromText(text, next) {
     if (r.type === 'yt') items.push({id: r.id});
     else if (r.type === 'ytlist') { toast('Importing the playlist…'); (await importPlaylist(r.list)).forEach(id => items.push({id})); }
     else if (r.type === 'am') { const hit = await appleToYouTube(r); if (hit) items.push(hit); }
+    else if (r.type === 'sp') { const hit = await spotifyToYouTube(r); if (hit) items.push(hit); }
     else if (r.type === 'amalbum') toast('That’s an album or playlist link. Share a single song from Apple Music.');
-    else if (r.type === 'spotify') toast('Spotify links can’t play here. Share from YouTube Music or Apple Music instead.');
+    else if (r.type === 'spalbum') toast('That’s an album or playlist link. Share a single song from Spotify.');
+    else if (r.type === 'spshort' || r.type === 'spotify') toast('Open that Spotify link to copy the full track URL, or type the song name above.');
   }
   if (items.length) addTracks(items, next);
   return saw;
@@ -1250,7 +1266,7 @@ if (!GUEST && S.set.clientId) ensureGsi();
 
 async function ytSearch(q, n) {
   const j = await api('search', {part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: n, q});
-  let items = (j.items || []).map(x => ({id: x.id && x.id.videoId, title: unent(x.snippet.title), author: unent(x.snippet.channelTitle), dur: ''})).filter(x => VALID.test(x.id || ''));
+  let items = (j.items || []).map(x => ({id: x.id && x.id.videoId, title: unent(x.snippet.title), author: unent(x.snippet.channelTitle), dur: '', secs: 0})).filter(x => VALID.test(x.id || ''));
   if (items.length) {
     try {
       const vj = await api('videos', {part: 'contentDetails,status', id: items.map(x => x.id).join(',')});
@@ -1258,12 +1274,24 @@ async function ytSearch(q, n) {
       items = items.filter(x => {
         const it = vmap.get(x.id);
         if (it && it.status && it.status.embeddable === false) return false;
-        if (it && it.contentDetails) x.dur = fmtIso(it.contentDetails.duration);
+        if (it && it.contentDetails) { x.dur = fmtIso(it.contentDetails.duration); x.secs = isoSecs(it.contentDetails.duration); }
         return true;
       });
     } catch {}
   }
   return items;
+}
+async function ytPickBest(q) {
+  const items = await ytSearch(q, 6);
+  if (!items.length) return null;
+  const wantLong = /\b(mix|set|live|full|album|hour|compilation)\b/i.test(q);
+  const wantShort = /\b(short|intro|interlude|skit)\b/i.test(q);
+  const pool = items.filter(x => !x.secs || ((wantShort || x.secs >= 35) && (wantLong || x.secs <= 900)));
+  const list = pool.length ? pool : items;
+  return list.find(x => / - Topic$/i.test(x.author))
+    || list.find(x => /VEVO$/i.test(x.author))
+    || list.find(x => /\b(official\s*(audio|music\s*video|video|lyric)|audio)\b/i.test(x.title))
+    || list[0];
 }
 const pending = new Set();
 async function fetchMeta(tracks) {
@@ -1322,18 +1350,50 @@ async function ytSuggest(q) {
     return Array.isArray(d && d[1]) ? d[1].map(x => Array.isArray(x) ? x[0] : x).filter(s => typeof s === 'string' && s.trim()).slice(0, 6) : [];
   } catch { return []; }
 }
-async function appleToYouTube(r) {
-  let song;
-  try { const j = await jsonp(`https://itunes.apple.com/lookup?id=${encodeURIComponent(r.id)}&country=${encodeURIComponent(r.cc)}`); song = (j.results || []).find(x => x.kind === 'song') || (j.results || [])[0]; } catch {}
-  if (!song || !song.trackName) { toast('Couldn’t read that Apple Music link.'); return null; }
-  const q = `${song.artistName} ${song.trackName}`;
-  if (!hasYtApi()) { toast(`That’s “${song.trackName}”. Connect Google or save a YouTube key in Settings to match Apple Music links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
+async function appleMeta(id, cc = 'us') {
+  if (!/^\d{5,16}$/.test(id || '')) return null;
+  const c = String(cc || 'us').replace(/[^a-z]/gi, '').slice(0, 2) || 'us';
   try {
-    const items = await ytSearch(q, 6);
-    const best = items.find(x => / - Topic$/i.test(x.author)) || items.find(x => /official/i.test(x.title)) || items[0];
+    const j = await jsonp(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&country=${encodeURIComponent(c)}`);
+    const song = (j.results || []).find(x => x.kind === 'song') || (j.results || [])[0];
+    if (song && song.trackName) return {track: plain(song.trackName, 80), artist: plain(song.artistName || '', 60)};
+  } catch {}
+  return null;
+}
+async function spotifyMeta(id) {
+  if (!/^[A-Za-z0-9]{22}$/.test(id || '')) return null;
+  const w = encodeURIComponent('https://open.spotify.com/track/' + id);
+  for (const u of ['https://open.spotify.com/oembed?url=' + w, 'https://noembed.com/embed?url=' + w]) {
+    try {
+      const r = await fetchT(u, 6000);
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && j.title) return {track: plain(j.title, 80), artist: plain(j.author_name || '', 60)};
+    } catch {}
+  }
+  return null;
+}
+async function appleToYouTube(r) {
+  const m = await appleMeta(r.id, r.cc);
+  if (!m) { toast('Couldn’t read that Apple Music link.'); return null; }
+  const q = [m.artist, m.track].filter(Boolean).join(' ');
+  if (!hasYtApi()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Apple Music links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
+  try {
+    const best = await ytPickBest(q);
     if (best) return best;
   } catch (e) { toast(apiErr(e)); return null; }
-  toast(`No playable YouTube match for “${song.trackName}”.`); return null;
+  toast(`No playable YouTube match for “${m.track}”.`); return null;
+}
+async function spotifyToYouTube(r) {
+  const m = await spotifyMeta(r.id);
+  if (!m) { toast('Couldn’t read that Spotify link.'); return null; }
+  const label = [m.artist, m.track].filter(Boolean).join(' ');
+  if (!hasYtApi()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Spotify links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(label)}); return null; }
+  try {
+    const best = await ytPickBest(m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`);
+    if (best) return best;
+  } catch (e) { toast(apiErr(e)); return null; }
+  toast(`No playable YouTube match for “${m.track}”.`); return null;
 }
 async function importPlaylist(list) {
   if (hasYtApi()) {
@@ -1713,7 +1773,13 @@ function setRelay(st) {
   setNote('relay', !party.room ? null : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
 }
 /* a guest's request the host turned down, or a guest song the host removed: guests see why */
+const inflightReq = new Map();
+let lookupHits = [];
 function refuse(r, why) { party.x = [[r, why], ...party.x.filter(e => e[0] !== r)].slice(0, 12); saveParty(); publishSoon(); }
+function guestCount(g) {
+  let inf = 0; for (const gg of inflightReq.values()) if (gg === g) inf++;
+  return S.queue.filter(q => q.g === g && !q.err).length + inf;
+}
 async function onGuest(text, id) {
   const p = P; if (!p || seenMsg.has(id)) return;
   seenMsg.add(id); party.last = id; saveParty();
@@ -1729,18 +1795,49 @@ async function onGuest(text, id) {
     const t = S.queue.find(q => q.r === r && q.g === g); if (!t || !t.h || typeof o.z !== 'string' || !/^[0-9a-z]{16}$/.test(o.z) || await dropHash(o.z) !== t.h || P !== p) return;
     S.queue = S.queue.filter(q => q !== t); save(); renderQueue(); syncStandby(); return;
   }
-  if (!VALID.test(o.i) || S.queue.some(q => q.r === r)) return;
+  if (S.queue.some(q => q.r === r) || inflightReq.has(r)) return;
+  const ytOkId = VALID.test(o.i || '');
+  const spOk = typeof o.sp === 'string' && /^[A-Za-z0-9]{22}$/.test(o.sp);
+  const amOk = typeof o.am === 'string' && /^\d{5,16}$/.test(o.am);
+  const qStr = typeof o.q === 'string' ? plain(o.q, 80) : '';
+  if (!ytOkId && !spOk && !amOk && qStr.length < 2) return;
   if (party.paused) return refuse(r, 'paused');
-  const playing = [live && D[live].t, mixing && mixing.t].some(t => t && t.id === o.i);
-  if (playing || S.queue.some(q => q.id === o.i && !q.auto)) return refuse(r, 'dup');
-  if (S.queue.filter(q => q.g === g && !q.err).length >= party.limit) return refuse(r, 'full');
-  if (S.queue.filter(q => q.g).length >= 40) return refuse(r, 'busy');
+  if (guestCount(g) >= party.limit) return refuse(r, 'full');
+  if (S.queue.filter(q => q.g).length + inflightReq.size >= 40) return refuse(r, 'busy');
+  let vid = ytOkId ? o.i : '', preTitle = '', preAuthor = '', preDur = '';
+  if (!vid) {
+    if (!hasYtApi()) return refuse(r, 'nolookup');
+    lookupHits = lookupHits.filter(t => now - t < 60000);
+    if (lookupHits.length >= 15) return refuse(r, 'busy');
+    lookupHits.push(now);
+    inflightReq.set(r, g);
+    try {
+      let query = qStr;
+      if (spOk) {
+        const m = await spotifyMeta(o.sp); if (!m) return refuse(r, 'nomatch');
+        query = m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`;
+      } else if (amOk) {
+        const m = await appleMeta(o.am, o.cc); if (!m) return refuse(r, 'nomatch');
+        query = [m.artist, m.track].filter(Boolean).join(' ');
+      }
+      const hit = await ytPickBest(query);
+      if (P !== p) return;
+      if (!hit || !VALID.test(hit.id)) return refuse(r, 'nomatch');
+      vid = hit.id; preTitle = hit.title || ''; preAuthor = hit.author || ''; preDur = hit.dur || '';
+    } catch { if (P === p) refuse(r, 'nomatch'); return; }
+    finally { inflightReq.delete(r); }
+    if (party.paused) return refuse(r, 'paused');
+    if (guestCount(g) >= party.limit) return refuse(r, 'full');
+    if (S.queue.filter(q => q.g).length >= 40) return refuse(r, 'busy');
+  }
+  const playing = [live && D[live].t, mixing && mixing.t].some(t => t && t.id === vid);
+  if (playing || S.queue.some(q => q.id === vid && !q.auto)) return refuse(r, 'dup');
   /* the host fetches its own title: a guest can't name a song */
-  S.queue = S.queue.filter(t => !(t.auto && t.id === o.i));
-  const t = {u: uid(), id: o.i, title: '', author: '', g, r, by: plain(o.n, 20)};
+  S.queue = S.queue.filter(t => !(t.auto && t.id === vid));
+  const t = {u: uid(), id: vid, title: preTitle, author: preAuthor, dur: preDur, g, r, by: plain(o.n, 20)};
   if (typeof o.h === 'string' && /^[0-9a-z]{26}$/.test(o.h)) t.h = o.h;
   let i = S.queue.length; while (i && S.queue[i - 1].auto) i--;
-  S.queue.splice(i, 0, t); save(); renderQueue(); syncStandby(); fetchMeta([t]);
+  S.queue.splice(i, 0, t); save(); renderQueue(); syncStandby(); if (!t.title) fetchMeta([t]); else publishSoon(400);
 }
 /* what guests see: now playing, the next few songs, where their songs stand, and why any were turned down */
 function partyState() {
@@ -1749,7 +1846,7 @@ function partyState() {
   const x = party.x.slice(), w = [];
   all.forEach((t, i) => { if (i >= 8 && t.r) w.push([t.r, i]); });
   S.queue.forEach(t => { if (t.r && t.err) { if (t.err === 'start') w.push([t.r, -1]); else x.unshift([t.r, 'err']); } });
-  return {v: 1, st: party.paused ? 'paused' : 'open', l: party.limit, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
+  return {v: 1, st: party.paused ? 'paused' : 'open', l: party.limit, s: hasYtApi() ? 1 : 0, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
 }
 /* at most one message every few seconds, and only when something changed: the relay counts every one */
 function publishSoon(ms = 3000) { if (invite.open) renderInvite(); if (P && !pubT) pubT = setTimeout(() => { pubT = 0; publishNow(); }, ms); }
@@ -1789,14 +1886,16 @@ function renderInvite() {
   const n = S.queue.filter(t => t.g && !t.err).length, waiting = n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '';
   const [cls, msg] = relaySt === 'down' ? ['down', 'Can’t reach the relay. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. Guests can add songs.' + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
+  const mn = $('#invMatchNote');
+  if (mn) mn.textContent = hasYtApi() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
   $('#invLocal').hidden = !(location.protocol === 'file:' || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(location.hostname));
 }
 
 /* guest side: a phone page with no players */
 const G = Object.assign({g: '', n: '', room: '', reqs: []}, store.get('guest', {}) || {});
-let GS = {q: 0, st: 'wait', l: 2, now: null, up: [], w: new Map(), x: new Map()}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now();
+let GS = {q: 0, st: 'wait', l: 2, s: false, now: null, up: [], w: new Map(), x: new Map()}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now(), gSug = [], gSugIdx = -1, gSugSeq = 0, gSugT = 0;
 const saveG = () => store.set('guest', G);
-const WHY = {paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.'};
+const WHY = {paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.', nomatch: 'Couldn’t find a playable match on YouTube. Try pasting a YouTube link.', nolookup: 'The host hasn’t turned on song matching yet. Paste a YouTube link instead.'};
 const gMsg = (s, bad) => { const el = $('#gMsg'); el.textContent = s || ''; el.classList.toggle('bad', !!bad); gMsg.at = Date.now(); };
 async function guestBoot() {
   document.body.className = 'guest'; document.title = 'Booth · add a song';
@@ -1805,7 +1904,7 @@ async function guestBoot() {
   if (!GID.test(G.g)) G.g = CRYPTO ? rnd(16) : '';
   G.n = plain(G.n, 20);
   if (G.room !== ROOM || !Array.isArray(G.reqs)) { G.room = ROOM; G.reqs = []; }
-  G.reqs = G.reqs.filter(q => q && RID.test(q.r) && VALID.test(q.i)).slice(0, 20); saveG();
+  G.reqs = G.reqs.filter(q => q && RID.test(q.r) && (VALID.test(q.i || '') || q.q || q.sp || q.am)).slice(0, 20); saveG();
   $('#gName').value = G.n; $('#gHint').innerHTML = T.gHint[PLAT];
   if (!ROOM) { gConn = 'link'; renderGuest(); return; }
   if (!CRYPTO) { gConn = 'secure'; renderGuest(); return; }
@@ -1828,7 +1927,7 @@ function applyState(d) {
   if (!['open', 'paused', 'closed'].includes(d.st)) return;
   const item = o => o && typeof o === 'object' && VALID.test(o.i) ? {i: o.i, t: plain(o.t, 80), a: plain(o.a, 50), n: plain(o.n, 20), r: RID.test(o.r) ? o.r : '', g: typeof o.n === 'string', x: o.x === 1} : null;
   const pairs = (a, ok) => new Map((Array.isArray(a) ? a.slice(0, 40) : []).filter(e => Array.isArray(e) && RID.test(e[0]) && ok(e[1])));
-  GS = {q: d.q, st: d.st, l: Number.isInteger(d.l) && d.l >= 1 && d.l <= 5 ? d.l : 2, now: item(d.now),
+  GS = {q: d.q, st: d.st, l: Number.isInteger(d.l) && d.l >= 1 && d.l <= 5 ? d.l : 2, s: d.s === 1, now: item(d.now),
     up: (Array.isArray(d.up) ? d.up.slice(0, 12) : []).map(item).filter(Boolean),
     w: pairs(d.w, v => Number.isInteger(v)), x: pairs(d.x, v => typeof v === 'string' && Object.hasOwn(WHY, v))};
   if (Date.now() - (gMsg.at || 0) > 4000) gMsg(''); // a note about an earlier try goes stale once the queue moves
@@ -1836,15 +1935,22 @@ function applyState(d) {
 }
 /* where one of this guest's songs stands: [kind, words] */
 function reqStatus(q) {
-  if (GS.now && GS.now.r === q.r) { q.seen = 'now'; q.t = GS.now.t || q.t; return ['now', 'Playing now']; }
+  if (GS.now && GS.now.r === q.r) { q.seen = 'now'; q.i = GS.now.i || q.i; q.t = GS.now.t || q.t; return ['now', 'Playing now']; }
   const i = GS.up.findIndex(u => u.r === q.r), wi = GS.w.get(q.r);
-  if (i > -1 && GS.up[i].t) q.t = GS.up[i].t;
+  if (i > -1) { q.i = GS.up[i].i || q.i; if (GS.up[i].t) q.t = GS.up[i].t; }
   if (i > -1 || wi != null) { q.seen = q.seen || 'up'; if (q.drop) return ['send', 'Taking it back…']; const n = i > -1 ? i : wi; return ['up', n < 0 ? 'Waiting' : n === 0 ? 'Up next' : `Waiting, ${n} song${n === 1 ? '' : 's'} ahead`]; }
   if (GS.x.has(q.r)) return ['no', WHY[GS.x.get(q.r)]];
   if (q.drop) return ['gone', ''];
   if (q.seen) return ['done', 'Played'];
   if (q.fail) return ['no', q.fail];
-  return ['send', Date.now() - q.at > 20000 ? 'Not confirmed yet. The host’s screen may be asleep.' : 'Sending…'];
+  return ['send', Date.now() - q.at > 20000 ? 'Not confirmed yet. The host’s screen may be asleep.' : (VALID.test(q.i || '') ? 'Sending…' : 'Finding on YouTube…')];
+}
+function hideGSuggest() { clearTimeout(gSugT); gSugSeq++; gSug = []; gSugIdx = -1; const ul = $('#gResults'); if (ul) { ul.hidden = true; ul.innerHTML = ''; } }
+function renderGSuggest(list) {
+  const ul = $('#gResults'); gSug = list; gSugIdx = -1;
+  if (!list.length) { ul.hidden = true; ul.innerHTML = ''; return; }
+  ul.hidden = false;
+  ul.innerHTML = list.map((s, i) => `<li class="srow" role="option" aria-selected="false" data-gsug="${i}">${IC.search}<span>${esc(s)}</span><small>${GS.s ? 'Add' : 'Find'}</small></li>`).join('');
 }
 function renderGuest() {
   const over = GS.st === 'closed';
@@ -1854,7 +1960,7 @@ function renderGuest() {
   th.hidden = !n; if (n && th.dataset.id !== n.i) { th.dataset.id = n.i; th.src = thumb(n.i); }
   txt($('#gNow'), n ? n.t || 'Loading title…' : GS.q ? 'Nothing playing yet' : 'Joining the party…');
   $('#gNow').classList.toggle('idle', !n); txt($('#gNowA'), n ? n.a : '');
-  const row = (o, title, sub, act, nx) => `<li class="row"><img class="th" src="${thumb(o.i)}" alt="" loading="lazy"><div class="meta"><b>${nx ? '<span class="nx">Next</span>' : ''}${esc(title || 'Loading title…')}</b><span>${esc(sub)}</span></div><div class="acts">${act || ''}</div></li>`;
+  const row = (o, title, sub, act, nx) => `<li class="row">${VALID.test(o.i || '') ? `<img class="th" src="${thumb(o.i)}" alt="" loading="lazy">` : `<div class="plth">${IC.search}</div>`}<div class="meta"><b>${nx ? '<span class="nx">Next</span>' : ''}${esc(title || 'Loading title…')}</b><span>${esc(sub)}</span></div><div class="acts">${act || ''}</div></li>`;
   const titleOf = q => { const u = (GS.now && GS.now.r === q.r && GS.now) || GS.up.find(x => x.r === q.r); return (u && u.t) || q.t || ''; };
   const mine = G.reqs.map(q => [q, reqStatus(q)]).filter(([, s]) => s[0] !== 'gone').slice(0, 8);
   saveG();
@@ -1864,6 +1970,8 @@ function renderGuest() {
   $('#gUp').innerHTML = GS.up.length ? GS.up.map((u, i) => row(u, u.t, [own.has(u.r) ? 'Yours' : u.g ? T.by(u.n) : u.x ? 'Auto' : '', u.a].filter(Boolean).join(' · '), '', i === 0)).join('') : `<li class="emptyline">${GS.q ? 'Nothing queued yet. Yours could be next.' : 'Waiting for the host…'}</li>`;
   const waiting = mine.filter(([, s]) => s[0] === 'up' || s[0] === 'send').length;
   const go = $('#gGo'), field = $('#gq');
+  field.placeholder = GS.s ? 'Search a song, or paste any link' : 'Paste a YouTube song link';
+  $('#gHint').innerHTML = GS.s ? 'Type any song and artist, or paste a link from YouTube Music, Spotify or Apple Music.' : T.gHint[PLAT];
   go.textContent = !field.value.trim() && navigator.clipboard && navigator.clipboard.readText ? T.gPaste : 'Add';
   go.disabled = field.disabled = GS.st === 'paused' || !ROOM || !CRYPTO;
   const lost = GS.q === 0 && Date.now() - gStart > 10000;
@@ -1876,23 +1984,43 @@ function renderGuest() {
 }
 async function guestAdd(text) {
   const v = String(text || '').trim(); if (!v) return;
+  hideGSuggest();
   const r0 = parseLink(v);
-  if (!r0) { gMsg('That isn’t a song link. Find the song on YouTube Music, tap Share → Copy link, and paste it here.', true); return; }
-  if (r0.type !== 'yt') { gMsg(r0.type === 'ytlist' ? 'That’s a playlist. Share a single song.' : r0.type === 'spotify' ? 'Spotify links can’t play here. Find the song on YouTube Music.' : 'Apple Music links don’t work here. Find the song on YouTube Music.', true); return; }
-  const id = r0.id, pending = G.reqs.filter(q => ['up', 'send'].includes(reqStatus(q)[0])).length;
+  if (r0 && (r0.type === 'ytlist' || r0.type === 'amalbum' || r0.type === 'spalbum')) { gMsg('That’s a playlist or album. Share or type a single song.', true); return; }
+  if (r0 && (r0.type === 'spshort' || r0.type === 'spotify')) { gMsg('Open that short Spotify link first, or type the song and artist name directly.', true); return; }
   if (GS.st === 'paused') { gMsg('The host has paused requests for now.', true); return; }
   if (!GS.q) { gMsg('Still joining the party. Try again in a moment.', true); return; }
-  if (GS.now && GS.now.i === id) { gMsg('That one is playing right now.', true); return; }
-  if (GS.up.some(u => u.i === id && !u.x)) { gMsg('That one is already waiting.', true); return; }
+  if (!r0 || r0.type !== 'yt') {
+    if (!GS.s) {
+      let label = plain(v, 80);
+      if (r0 && r0.type === 'sp') { const m = await spotifyMeta(r0.id); if (m) label = [m.artist, m.track].filter(Boolean).join(' '); }
+      else if (r0 && r0.type === 'am') { const m = await appleMeta(r0.id, r0.cc); if (m) label = [m.artist, m.track].filter(Boolean).join(' '); }
+      $('#gFind').href = 'https://music.youtube.com/search?q=' + encodeURIComponent(label);
+      $('#gFind').textContent = `Find “${label.slice(0, 32)}${label.length > 32 ? '…' : ''}” on YouTube Music`;
+      gMsg('Tap the button below to copy the YouTube Music link for that song, then paste it here.', true);
+      return;
+    }
+    if (!r0 && plain(v, 80).length < 2) { gMsg('Type at least two letters of the song name.', true); return; }
+  }
+  const id = r0 && r0.type === 'yt' ? r0.id : '';
+  const pending = G.reqs.filter(q => ['up', 'send'].includes(reqStatus(q)[0])).length;
+  if (id && GS.now && GS.now.i === id) { gMsg('That one is playing right now.', true); return; }
+  if (id && GS.up.some(u => u.i === id && !u.x)) { gMsg('That one is already waiting.', true); return; }
   if (pending >= GS.l) { gMsg(`You have ${pending} song${pending === 1 ? '' : 's'} waiting. Add another once one plays.`, true); return; }
   if (Date.now() - gLast < 3000) { gMsg('One moment…'); return; }
   gLast = Date.now();
-  const q = {r: rnd(8), z: rnd(16), i: id, at: Date.now(), t: '', seen: ''};
+  const qStr = !r0 ? plain(v, 80) : '';
+  const q = {r: rnd(8), z: rnd(16), i: id, q: qStr, sp: r0 && r0.type === 'sp' ? r0.id : '', am: r0 && r0.type === 'am' ? r0.id : '', at: Date.now(), t: qStr, seen: ''};
   G.reqs.unshift(q); G.reqs = G.reqs.slice(0, 20); saveG();
-  $('#gq').value = ''; gMsg(''); renderGuest();
-  try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'add', g: G.g, r: q.r, i: id, n: G.n, h: await dropHash(q.z)})); }
+  $('#gq').value = ''; $('#gFind').textContent = 'Find a song on YouTube Music'; $('#gFind').href = 'https://music.youtube.com/'; gMsg(''); renderGuest();
+  const payload = {v: 1, k: 'add', g: G.g, r: q.r, n: G.n, h: await dropHash(q.z), ...(id ? {i: id} : r0 && r0.type === 'sp' ? {sp: r0.id} : r0 && r0.type === 'am' ? {am: r0.id, cc: r0.cc} : {q: qStr})};
+  try { await gRelay.pub(gCh.tq, await seal(gCh, payload)); }
   catch (e) { q.fail = e.limit ? 'The relay is busy. Try again in a minute.' : 'Couldn’t send it. Check your connection and try again.'; }
-  if (!q.t) { const m = {id, title: '', author: ''}; await oembed(m); q.t = q.t || plain(names(m).song, 80); }
+  if (!q.t) {
+    if (id) { const m = {id, title: '', author: ''}; await oembed(m); q.t = q.t || plain(names(m).song, 80); }
+    else if (r0 && r0.type === 'sp') { const m = await spotifyMeta(r0.id); if (m) q.t = q.t || m.track; }
+    else if (r0 && r0.type === 'am') { const m = await appleMeta(r0.id, r0.cc); if (m) q.t = q.t || m.track; }
+  }
   saveG(); renderGuest();
 }
 if (GUEST) {
@@ -1901,11 +2029,39 @@ if (GUEST) {
     const f = $('#gq');
     if (!f.value.trim()) {
       try { f.value = await navigator.clipboard.readText(); } catch {}
-      if (!f.value.trim()) { f.focus(); gMsg('Tap the field and paste the song link.'); return; }
+      if (!f.value.trim()) { f.focus(); gMsg(GS.s ? 'Type a song name or paste a link.' : 'Tap the field and paste the song link.'); return; }
     }
     guestAdd(f.value);
   });
-  $('#gq').addEventListener('input', () => { gMsg(''); renderGuest(); const v = $('#gq').value.trim(); $('#gFind').href = v && !parseLink(v) ? 'https://music.youtube.com/search?q=' + encodeURIComponent(v) : 'https://music.youtube.com/'; });
+  $('#gq').addEventListener('input', () => {
+    gMsg(''); renderGuest();
+    const v = $('#gq').value.trim();
+    $('#gFind').href = v && !parseLink(v) ? 'https://music.youtube.com/search?q=' + encodeURIComponent(v) : 'https://music.youtube.com/';
+    clearTimeout(gSugT);
+    if (v.length < 2 || parseLink(v) || /^(https?:\/\/|youtu\.be\/)/i.test(v)) { hideGSuggest(); return; }
+    const seq = ++gSugSeq;
+    gSugT = setTimeout(async () => {
+      const list = await ytSuggest(v);
+      if (seq === gSugSeq && document.activeElement === $('#gq')) renderGSuggest(list.slice(0, 5));
+    }, 160);
+  });
+  $('#gq').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { hideGSuggest(); return; }
+    if (!gSug.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      gSugIdx = (gSugIdx + (e.key === 'ArrowDown' ? 1 : -1) + gSug.length) % gSug.length;
+      $('#gResults').querySelectorAll('.srow').forEach((el, i) => el.setAttribute('aria-selected', i === gSugIdx));
+    } else if (e.key === 'Enter' && gSugIdx >= 0) {
+      e.preventDefault(); const pick = gSug[gSugIdx]; $('#gq').value = pick; guestAdd(pick);
+    }
+  });
+  $('#gResults').addEventListener('click', e => {
+    const li = e.target.closest('li[data-gsug]'); if (!li) return;
+    const pick = gSug[+li.dataset.gsug]; if (!pick) return;
+    $('#gq').value = pick; guestAdd(pick);
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.gcard')) hideGSuggest(); });
   $('#gName').addEventListener('change', e => { G.n = plain(e.target.value, 20); e.target.value = G.n; saveG(); });
   $('#gMine').addEventListener('click', async e => {
     const b = e.target.closest('button[data-r]'); if (!b) return;
@@ -2332,7 +2488,7 @@ document.addEventListener('paste', e => {
   const txt = (e.clipboardData && e.clipboardData.getData('text')) || '';
   if (typing(e.target) && e.target.id !== 'q') return;
   if (!txt.trim()) return;
-  if (!txt.split(/\s+/).some(x => parseLink(x))) { if (!typing(e.target)) toast('That isn’t a song link. Copy one from YouTube Music, YouTube or Apple Music.'); return; }
+  if (!txt.split(/\s+/).some(x => parseLink(x))) { if (!typing(e.target)) toast('That isn’t a song link. Copy one from YouTube Music, Spotify or Apple Music.'); return; }
   e.preventDefault(); if (e.target.id === 'q') e.target.value = '';
   addFromText(txt, false);
 });
@@ -2342,7 +2498,7 @@ window.addEventListener('drop', e => {
   document.body.classList.remove('dropping'); if (dragU || GUEST) return;
   const txt = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
   if (!txt) return; e.preventDefault();
-  addFromText(txt, false).then(saw => { if (!saw) toast('Drop a YouTube Music, YouTube or Apple Music link.'); });
+  addFromText(txt, false).then(saw => { if (!saw) toast('Drop a YouTube Music, Spotify or Apple Music link.'); });
 });
 document.addEventListener('keydown', e => {
   if (GUEST || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open || invite.open) return;
@@ -2365,7 +2521,7 @@ $('#googleSec').addEventListener('click', e => {
   if (e.target.id === 'googleOut') { clearGoogleAuth(false); toast('Signed out of Google.'); }
   else if (e.target.closest('#copyOrigin')) copy($('#originTxt').textContent, 'Origin copied.');
 });
-$('#keyf').addEventListener('submit', e => { e.preventDefault(); S.set.key = $('#key').value.trim(); save(); toast(S.set.key ? 'Key saved. In-app search and Apple Music matching are on.' : 'Key removed.'); updateHint(); });
+$('#keyf').addEventListener('submit', e => { e.preventDefault(); S.set.key = $('#key').value.trim(); save(); toast(S.set.key ? 'Key saved. In-app search and Spotify or Apple Music matching are on.' : 'Key removed.'); updateHint(); });
 $('#copyQ').addEventListener('click', () => copy(S.queue.map(t => 'https://music.youtube.com/watch?v=' + t.id).join('\n'), 'Queue links copied.'));
 $('#clearQ').addEventListener('click', e => twice(e.currentTarget, 'Tap again to clear', () => {
   const old = S.queue; if (!old.length) return;
@@ -2404,6 +2560,7 @@ function updateHint() {
   $('#q').placeholder = 'Search or paste a song link';
   $('#addHint').innerHTML = T.hint[PLAT] + (hasYtApi() ? ' Type any song or artist to search YouTube.' : ' Type for live YouTube suggestions, or connect Google in Library.');
   if (!S.queue.length) renderQueue();
+  if (party.room) publishSoon(400); else renderInvite();
 }
 $('#inviteBtn').addEventListener('click', () => { renderInvite(); if (!invite.open) invite.showModal(); });
 $('#invX').addEventListener('click', () => invite.close());
