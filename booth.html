@@ -1198,6 +1198,8 @@ const sha = async x => new Uint8Array(await crypto.subtle.digest('SHA-256', type
 const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => B32[b & 31]).join('');
 const ECDSA = {name: 'ECDSA', namedCurve: 'P-256'}, SIG = {name: 'ECDSA', hash: 'SHA-256'};
 const RID = /^[0-9a-z]{8}$/, GID = /^[0-9a-z]{16}$/;
+/* a guest commits to a secret when adding a song and shows it only to take the song back */
+const dropHash = async z => b32(await sha('booth/drop/' + z)).slice(0, 26);
 async function channel(room) {
   const [k, s, q] = await Promise.all(['k', 's', 'q'].map(x => sha(`booth/${x}/${room}`)));
   return {key: await crypto.subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']), ts: 'booth_' + b32(s).slice(0, 24), tq: 'booth_' + b32(q).slice(0, 24)};
@@ -1288,11 +1290,12 @@ async function onGuest(text, id) {
   const {g, r} = o;
   if (o.v !== 1 || !GID.test(g) || !RID.test(r) || (o.k !== 'add' && o.k !== 'drop')) return;
   const now = Date.now(), hits = (rate.get(g) || []).filter(t => now - t < 60000);
+  if (!rate.has(g) && rate.size > 300) for (const [k, v] of rate) if (!v.some(t => now - t < 60000)) rate.delete(k); // forget quiet guests, so made-up ids can't lock out new ones
   if (!rate.has(g) && rate.size > 300) return;
   hits.push(now); rate.set(g, hits);
   if (hits.length > 6) { if (o.k === 'add' && hits.length === 7) refuse(r, 'busy'); return; }
-  if (o.k === 'drop') { // a guest can take back only their own waiting song
-    const t = S.queue.find(q => q.r === r && q.g === g); if (!t) return;
+  if (o.k === 'drop') { // a guest can take back only their own waiting song: anyone with the link can read ids, so it takes the secret behind the add's hash
+    const t = S.queue.find(q => q.r === r && q.g === g); if (!t || !t.h || typeof o.z !== 'string' || !/^[0-9a-z]{16}$/.test(o.z) || await dropHash(o.z) !== t.h || P !== p) return;
     S.queue = S.queue.filter(q => q !== t); save(); renderQueue(); syncStandby(); return;
   }
   if (!VALID.test(o.i) || S.queue.some(q => q.r === r)) return;
@@ -1304,6 +1307,7 @@ async function onGuest(text, id) {
   /* the host fetches its own title: a guest can't name a song */
   S.queue = S.queue.filter(t => !(t.auto && t.id === o.i));
   const t = {u: uid(), id: o.i, title: '', author: '', g, r, by: plain(o.n, 20)};
+  if (typeof o.h === 'string' && /^[0-9a-z]{26}$/.test(o.h)) t.h = o.h;
   let i = S.queue.length; while (i && S.queue[i - 1].auto) i--;
   S.queue.splice(i, 0, t); save(); renderQueue(); syncStandby(); fetchMeta([t]);
 }
@@ -1424,7 +1428,7 @@ function renderGuest() {
   const mine = G.reqs.map(q => [q, reqStatus(q)]).filter(([, s]) => s[0] !== 'gone').slice(0, 8);
   saveG();
   $('#gMineCard').hidden = !mine.length;
-  $('#gMine').innerHTML = mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
+  $('#gMine').innerHTML = mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' && q.z ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
   const own = new Set(G.reqs.map(q => q.r));
   $('#gUp').innerHTML = GS.up.length ? GS.up.map((u, i) => row(u, u.t, [own.has(u.r) ? 'Yours' : u.g ? T.by(u.n) : u.x ? 'Auto' : '', u.a].filter(Boolean).join(' · '), '', i === 0)).join('') : `<li class="emptyline">${GS.q ? 'Nothing queued yet. Yours could be next.' : 'Waiting for the host…'}</li>`;
   const waiting = mine.filter(([, s]) => s[0] === 'up' || s[0] === 'send').length;
@@ -1452,10 +1456,10 @@ async function guestAdd(text) {
   if (pending >= GS.l) { gMsg(`You have ${pending} song${pending === 1 ? '' : 's'} waiting. Add another once one plays.`, true); return; }
   if (Date.now() - gLast < 3000) { gMsg('One moment…'); return; }
   gLast = Date.now();
-  const q = {r: rnd(8), i: id, at: Date.now(), t: '', seen: ''};
+  const q = {r: rnd(8), z: rnd(16), i: id, at: Date.now(), t: '', seen: ''};
   G.reqs.unshift(q); G.reqs = G.reqs.slice(0, 20); saveG();
   $('#gq').value = ''; gMsg(''); renderGuest();
-  try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'add', g: G.g, r: q.r, i: id, n: G.n})); }
+  try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'add', g: G.g, r: q.r, i: id, n: G.n, h: await dropHash(q.z)})); }
   catch (e) { q.fail = e.limit ? 'The relay is busy. Try again in a minute.' : 'Couldn’t send it. Check your connection and try again.'; }
   if (!q.t) { const m = {id, title: '', author: ''}; await oembed(m); q.t = q.t || plain(names(m).song, 80); }
   saveG(); renderGuest();
@@ -1474,9 +1478,9 @@ if (GUEST) {
   $('#gName').addEventListener('change', e => { G.n = plain(e.target.value, 20); e.target.value = G.n; saveG(); });
   $('#gMine').addEventListener('click', async e => {
     const b = e.target.closest('button[data-r]'); if (!b) return;
-    const q = G.reqs.find(x => x.r === b.dataset.r); if (!q || q.drop) return;
+    const q = G.reqs.find(x => x.r === b.dataset.r); if (!q || q.drop || !q.z) return;
     q.drop = true; saveG(); renderGuest();
-    try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'drop', g: G.g, r: q.r})); } catch { q.drop = false; gMsg('Couldn’t reach the party. Try again.', true); renderGuest(); }
+    try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'drop', g: G.g, r: q.r, z: q.z})); } catch { q.drop = false; gMsg('Couldn’t reach the party. Try again.', true); renderGuest(); }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderGuest(); });
 }
