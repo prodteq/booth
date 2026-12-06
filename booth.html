@@ -470,9 +470,12 @@ function pickAuto() {
   const last = new Map();
   for (const h of S.history) if (!last.has(h.id)) last.set(h.id, h.at || 0); // history is newest first
   const recent = new Set([...last.keys()].slice(0, 2));
-  const ok = id => VALID.test(id || '') && !busy.has(id) && !bad.has(id) && !passed.has(id) && !recent.has(id);
-  const rank = ids => ids.filter(ok).sort((a, b) => (last.get(a) || 0) - (last.get(b) || 0))[0];
-  return (S.set.fill === 'list' && rank(S.set.fillIds)) || rank([...last.keys()]) || null;
+  const ok = (id, strict) => VALID.test(id || '') && !busy.has(id) && !bad.has(id) && !passed.has(id) && !(strict && recent.has(id));
+  const rank = (ids, strict) => ids.filter(id => ok(id, strict)).sort((a, b) => (last.get(a) || 0) - (last.get(b) || 0))[0];
+  const pools = S.set.fill === 'list' ? [S.set.fillIds, [...last.keys()]] : [[...last.keys()]];
+  /* avoid the last two played; with a short history, anything but what is playing beats silence */
+  for (const strict of [true, false]) for (const ids of pools) { const id = rank(ids, strict); if (id) return id; }
+  return null;
 }
 function fill() {
   const before = S.queue.length; let seen = false;
