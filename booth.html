@@ -262,8 +262,8 @@ body.stage .stagebar{display:grid;position:fixed;left:0;right:0;bottom:0;z-index
 .stnow .sn{display:flex;gap:.7em;margin-top:clamp(16px,3vh,36px);font-size:clamp(14px,1.3vw,20px);color:#ffffffb3;white-space:nowrap;overflow:hidden}
 .stnow .sn em{font-style:normal;font-weight:var(--w2);color:var(--go)}
 .stnow .sn span{overflow:hidden;text-overflow:ellipsis}
-/* reserved for the guest QR code (not built yet): keeps its square even while empty */
-.stqr{width:clamp(96px,10vw,176px);aspect-ratio:1;border-radius:var(--r-m)}
+/* the guest QR code: keeps its square even while the party is closed */
+.stqr{width:clamp(96px,10vw,176px);aspect-ratio:1;border-radius:var(--r-m);overflow:hidden}
 .stqr:empty{visibility:hidden}
 .stline{grid-column:1/-1;height:2px;margin-top:clamp(20px,3vh,36px);border-radius:2px;background:#ffffff2e;overflow:hidden}
 .stline i{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
@@ -271,6 +271,34 @@ body.stage .stagectl{display:flex;position:fixed;top:clamp(16px,3vw,32px);right:
 body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagectl:hover{opacity:1}
 .stagectl .btn{background:#ffffff1f;color:#fff;border-color:#ffffff33;backdrop-filter:blur(12px)}
 .stagectl .btn.go{background:var(--go);color:var(--go-ink);border-color:transparent}
+
+/* guests: the invite sheet on the host, and the phone page a guest opens from the code */
+.invq{width:min(100%,280px);aspect-ratio:1;margin:0 auto;border-radius:var(--r-l);overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.invq svg,.stqr svg{display:block;width:100%;height:100%}
+.invlink{display:flex;align-items:center;gap:var(--s2);margin:var(--s4) 0 var(--s3)}
+.invlink code{flex:1;padding:var(--s2) var(--s3);font-size:var(--t-xs);user-select:all}
+.dot{display:inline-block;width:8px;height:8px;margin-right:var(--s2);border-radius:50%;background:var(--mute);vertical-align:1px}
+.dot.ok{background:var(--ink)}.dot.down{background:var(--bad)}
+.sbody .sub+.sub,.sbody .dbtns+.sub{margin-top:var(--s3)}
+.sbody p.sub{margin-bottom:0}
+.gmain{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:none;gap:var(--s4);width:100%;max-width:560px;margin:0 auto;padding:0 var(--s4) var(--s7)}
+.gnow{display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--s4);align-items:center;padding:var(--s2) 0 var(--s3)}
+.gnow:has(img[hidden]){grid-template-columns:minmax(0,1fr)}
+.gnow img{width:112px;aspect-ratio:16/9;border-radius:var(--r-m);object-fit:cover;background:var(--raised)}
+.gnow .nt{font-size:var(--t-l)}
+.gnow .sub{margin:0}
+.gcard{display:grid;gap:var(--s3);padding:var(--s4);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l)}
+.gcard h2{font-size:var(--t-s);color:var(--mute)}
+.gcard .list{overflow:visible}
+.gcard .hint{margin:0 2px}
+.gname{min-height:44px;padding:0 var(--s3);border-radius:var(--r-m);border:1px solid var(--line2);background:var(--bg);font-size:var(--t-m)}
+.gname:focus{border-color:var(--ink);outline:0}
+.gmsg{margin:0;font-size:var(--t-s)}
+.gmsg:empty{display:none}
+.gmsg.bad{color:var(--bad)}
+.gover{display:grid;gap:var(--s2);max-width:560px;margin:12vh auto 0;padding:0 var(--s4)}
+.gover h1{font-size:var(--t-xl);font-stretch:var(--wide);line-height:1.12}
+body.guest .top>button,body.guest .notes,body.guest main:not(.gmain),body.guest .stagebar,body.guest .stagectl{display:none}
 
 @media (max-width:1240px) and (min-width:641px){
   .to .console{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"a b" "m m"}
@@ -284,8 +312,11 @@ body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagect
   .queue{position:static;max-height:none}
 }
 @media (max-width:640px){
-  .brand small,#stageBtn .lbl{display:none}
-  #stageBtn{width:44px;padding:0}
+  .brand small,#stageBtn .lbl,#inviteBtn .lbl{display:none}
+  #stageBtn,#inviteBtn{width:44px;padding:0}
+  body.guest .brand small{display:inline}
+  .gnow{grid-template-columns:88px minmax(0,1fr);gap:var(--s3)}
+  .gnow img{width:88px}
   main{display:flex;flex-direction:column;gap:var(--s5);padding:0 var(--s4) var(--s7)}
   /* phone host: Mix key, now and next, then the queue */
   .host .console{grid-template-columns:104px minmax(0,1fr);grid-template-areas:"mix mix" "screen now" "line line" "next next";column-gap:var(--s4)}
@@ -319,6 +350,7 @@ body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagect
 <header class="top">
   <div class="brand">Booth<small>Host DJ for YouTube Music</small></div>
   <div class="sp"></div>
+  <button class="btn quiet" id="inviteBtn" type="button" title="Let guests add songs from their phones" aria-label="Invite guests" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><path d="M12 12h1.5M16.5 12v1.5M12 16.5h5"/></svg><span class="lbl">Invite</span></button>
   <button class="btn quiet" id="viewBtn" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h7M15.5 6h1M3.5 14h1M8.5 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="6.5" cy="14" r="2"/></svg><span class="lbl">Take over</span></button>
   <button class="btn quiet" id="stageBtn" type="button" title="Full-screen video for the TV (F)" aria-label="Big screen"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5"/><path d="M7 17h6"/></svg><span class="lbl">Big screen</span></button>
   <button class="ib" id="menuBtn" type="button" title="Settings and help" aria-label="Settings and help" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13"/></svg></button>
@@ -401,6 +433,11 @@ body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagect
         <p class="sub" style="margin:0">Turns on search and Apple Music links. Free: in Google Cloud, create a project, enable “YouTube Data API v3”, then create an API key. The key stays in this browser. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open Google Cloud</a></p>
         <div class="dbtns"><button class="btn sm" type="button" id="copyQ">Copy queue links</button><button class="btn sm" type="button" id="clearQ">Clear queue</button><button class="btn sm" type="button" id="clearH">Clear played</button><button class="btn sm" type="button" id="clearC">Forget start points</button></div>
       </form>
+      <form class="set" id="relayf" autocomplete="off">
+        <label for="relay">Guest relay</label>
+        <div class="add"><input id="relay" type="text" inputmode="url" placeholder="https://ntfy.sh" spellcheck="false"><button class="btn" type="submit">Save</button></div>
+        <p class="sub" style="margin:0">Guests’ requests travel encrypted through this ntfy server. Leave it empty for the free public one, or use your own. Applies the next time you open the party.</p>
+      </form>
     </section>
     <section id="help">
       <h3>How to run the party</h3>
@@ -410,6 +447,7 @@ body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagect
         <li><b>Apple Music links</b> work too once you save a YouTube key above. Booth finds the same song on YouTube.</li>
         <li><b>Mix.</b> Booth blends each song into the next, and the Mix key counts down to it. Press <kbd>Space</kbd> or tap Mix to mix early, and press again to land it now.</li>
         <li><b>Change what plays.</b> Skip passes over the next song. In the queue, move a song up, play it next or remove it. Every removal can be undone.</li>
+        <li><b>Guests add songs</b> by scanning the code under Invite. Each guest can have a couple of songs waiting. Theirs play after what’s already queued and before Booth’s Auto picks. You can pause requests or remove any song.</li>
         <li><b>The music keeps going.</b> When the queue runs out, Booth adds a song from your Played list, marked Auto in the queue. Change this above.</li>
         <li><b>Take over</b> shows both decks, the crossfader, the six transition styles, volume and fade length. Press Done to hand back; the music and the queue carry on.</li>
         <li><b>Skip slow intros.</b> In Take over, when the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
@@ -420,6 +458,50 @@ body.stage.awake .stagectl,body.stage .stagectl:focus-within,body.stage .stagect
     </section>
   </div>
 </dialog>
+
+<dialog class="sheet" id="invite" aria-labelledby="invT">
+  <div class="shead"><h2 id="invT">Guests</h2><div class="sp"></div><button class="ib" type="button" id="invX" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg></button></div>
+  <div class="sbody">
+    <section id="invOff">
+      <h3>Let guests add songs</h3>
+      <p class="sub">Guests scan a code with their phone camera and paste songs from YouTube Music. No app, no sign-in. Each guest can have a couple of songs waiting, and theirs play before Booth’s Auto picks.</p>
+      <div class="dbtns" style="margin-top:var(--s4)"><button class="btn go" type="button" id="invOpen">Open the party</button></div>
+      <p class="sub">Song links, titles and first names travel through <span id="invRelay">ntfy.sh</span>, a free public relay, encrypted so the relay can’t read them.</p>
+    </section>
+    <div id="invOn" hidden>
+      <section>
+        <div class="invq" id="invQr"></div>
+        <div class="invlink"><code id="invLink"></code><button class="btn sm" type="button" id="invCopy">Copy link</button></div>
+        <p class="sub" id="invState" aria-live="polite"></p>
+        <p class="sub" id="invLocal" hidden>This page is on a local address, so guests’ phones can’t open the link. Put Booth on GitHub Pages and invite from there.</p>
+      </section>
+      <section>
+        <label class="sw"><input type="checkbox" id="invPause"><span class="knob"></span><span><b>Pause requests</b><small>Guests still see what’s playing and what’s next</small></span></label>
+        <div class="set" style="margin-top:var(--s5)"><label for="invLimit">Songs each guest can have waiting</label><select id="invLimit"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      </section>
+      <section>
+        <button class="btn" type="button" id="invClose">Close the party</button>
+        <p class="sub">Guests can’t add songs any more and this code stops working. Their songs already in the queue stay.</p>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<main class="gmain" id="gmain" hidden aria-label="Add a song">
+  <section class="gnow" aria-label="Now playing"><img id="gTh" alt="" hidden><div><p class="sub">Now playing</p><h1 class="nt idle" id="gNow">Joining the party…</h1><p class="na" id="gNowA"></p></div></section>
+  <section class="gcard">
+    <h2>Add a song</h2>
+    <input class="gname" id="gName" type="text" maxlength="20" autocomplete="given-name" placeholder="Your first name (optional)" aria-label="Your first name, optional">
+    <form class="add" id="gAdd" autocomplete="off"><input id="gq" type="text" inputmode="url" placeholder="Paste a song link" enterkeyhint="go" aria-label="Song link" spellcheck="false"><button class="btn go" type="submit" id="gGo">Add</button></form>
+    <p class="gmsg" id="gMsg" role="status" aria-live="polite"></p>
+    <p class="hint" id="gHint"></p>
+    <div class="dbtns"><a class="btn" id="gFind" href="https://music.youtube.com/" target="_blank" rel="noopener">Find a song on YouTube Music</a></div>
+  </section>
+  <section class="gcard" id="gMineCard" hidden><h2>Your songs</h2><ol class="list" id="gMine"></ol></section>
+  <section class="gcard"><h2>Coming up</h2><ol class="list" id="gUp"></ol></section>
+  <p class="sub" id="gConn" aria-live="polite"></p>
+</main>
+<div class="gover" id="gOver" hidden><h1>The party is over</h1><p class="sub">The host closed requests. Thanks for the songs.</p></div>
 
 <div class="stagebar" id="stagebar">
   <div class="stnow"><b id="stNow">—</b><span class="sa" id="stArtist"></span><span class="sn" id="stNext" hidden><em>Next</em><span id="stNextT"></span></span></div>
@@ -440,6 +522,14 @@ const fmt = s => { s = Math.max(0, Math.floor(Number(s) || 0)); return Math.floo
 const uid = () => Math.random().toString(36).slice(2, 10);
 const safe = f => { try { return f(); } catch { return undefined; } };
 const VALID = /^[\w-]{11}$/;
+/* a relay address: https, or plain http on this machine for a local ntfy */
+const relayOk = s => { try { const u = new URL(String(s || '').trim()); return (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) && !u.username && !u.password && !u.search && !u.hash ? (u.origin + u.pathname).replace(/\/+$/, '') : ''; } catch { return ''; } };
+/* guest mode: the invite link is this page with #p=<room>, and &r=<relay> when the host uses another relay */
+const HASH = new URLSearchParams(location.hash.slice(1)), GUEST = HASH.has('p');
+const ROOM = GUEST && /^[0-9a-z]{24}$/.test((HASH.get('p') || '').replace(/-/g, '')) ? HASH.get('p').replace(/-/g, '') : '';
+const RELAY = 'https://ntfy.sh', GRELAY = relayOk(HASH.get('r')) || RELAY;
+/* first names and titles from other people: no control or direction characters, collapsed spaces, capped */
+const plain = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '';
 const IOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const thumb = id => VALID.test(id) ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
 const clean = s => String(s || '').replace(/\s*[(\[][^)\]]*\b(official|lyrics?|visuali[sz]er|audio|video|hd|4k|remaster(ed)?)\b[^)\]]*[)\]]/gi, '').replace(/\s{2,}/g, ' ').trim();
@@ -506,7 +596,14 @@ const T = {
     list: n => n ? `${n} songs saved. Booth plays them in order, then from your Played list.` : 'Paste a playlist link from YouTube or YouTube Music.',
     off: 'The music stops after the last song.'
   },
-  fillSaved: n => `Saved ${n} songs. Booth plays from them when the queue runs out.`
+  fillSaved: n => `Saved ${n} songs. Booth plays from them when the queue runs out.`,
+  by: name => name ? `for ${name}` : 'for a guest',
+  gHint: {
+    mac: 'In YouTube Music, choose Share → Copy link on a song, then paste it here with <kbd>⌘V</kbd>.',
+    desktop: 'In YouTube Music, choose Share → Copy link on a song, then paste it here with <kbd>Ctrl+V</kbd>.',
+    touch: 'In YouTube Music, tap Share → Copy link on a song, then come back here and paste it.'
+  },
+  gPaste: 'Paste'
 };
 
 const STYLES = {
@@ -548,7 +645,7 @@ const standbyKey = () => live ? other(live) : 'A';
 const cueOf = t => (t && S.cues[t.id]) || {};
 const styleNow = () => IOS ? 'cut' : S.set.style;
 const lenOf = st => st.fixed ?? S.set.len;
-const fader = $('#fader'), sheet = $('#sheet');
+const fader = $('#fader'), sheet = $('#sheet'), invite = $('#invite');
 const faderVal = () => +fader.value / 1000;
 const setFader = x => { fader.value = Math.round(Math.max(0, Math.min(1, x)) * 1000); };
 const awayOf = () => live === 'A' ? faderVal() : 1 - faderVal();
@@ -635,9 +732,11 @@ function dropFromQueue(u) {
   const i = S.queue.findIndex(t => t.u === u); if (i < 0) return;
   const [t] = S.queue.splice(i, 1);
   if (t.auto) passed.add(t.id);
+  if (t.r) refuse(t.r, 'rm');
   save(); renderQueue(); syncStandby();
   toast(T.removed(short(t)), {label: T.undo, fn: () => {
     if (S.queue.some(q => q.u === t.u)) return;
+    if (t.r) party.x = party.x.filter(e => e[0] !== t.r);
     if (t.auto) { passed.delete(t.id); S.queue = S.queue.filter(q => !q.auto); }
     S.queue.splice(Math.min(i, S.queue.length), 0, t); save(); renderQueue(); syncStandby();
   }});
@@ -781,7 +880,7 @@ function tick() {
   }
   if (now - lastUi > 200) { lastUi = now; paint(); }
 }
-try {
+if (!GUEST) try {
   const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], {type: 'text/javascript'})));
   w.onmessage = tick;
 } catch { setInterval(tick, 50); }
@@ -826,7 +925,7 @@ function onErr(k, code) {
   d.t = null; d.loaded = null; toast(msg + ' Skipped it.'); save(); renderQueue(); syncStandby();
 }
 window.onYouTubeIframeAPIReady = initPlayers;
-{
+if (!GUEST) {
   const s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
   s.onerror = () => setNote('yt', '<b>The YouTube player didn’t load.</b> Check the connection and turn off content blockers for this page.');
@@ -888,7 +987,7 @@ function addTracks(items, next) {
   toast(next ? (fresh.length === 1 ? 'Playing that one next.' : `${fresh.length} songs play next.`) : n + (live ? '.' : '. Press Start when you’re ready.'));
   return fresh.length;
 }
-const fetchT = (url, ms = 6000) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, {signal: c.signal}).finally(() => clearTimeout(t)); };
+const fetchT = (url, ms = 6000, opt = {}) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, {...opt, signal: c.signal}).finally(() => clearTimeout(t)); };
 async function api(path, params) {
   const r = await fetchT('https://www.googleapis.com/youtube/v3/' + path + '?' + new URLSearchParams({...params, key: S.set.key}), 9000);
   const j = await r.json().catch(() => ({}));
@@ -1004,8 +1103,379 @@ function renderResults() {
 }
 const hideResults = () => { results = []; $('#results').hidden = true; $('#results').innerHTML = ''; };
 
+/* ---------- QR code: byte mode, error correction M, versions 1 to 15, written from ISO/IEC 18004 ---------- */
+const QR_EC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24], QR_BL = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10];
+function qr(text, mask) {
+  const bytes = new TextEncoder().encode(text);
+  const raw = v => { let r = (16 * v + 128) * v + 64; if (v > 1) { const a = Math.floor(v / 7) + 2; r -= (25 * a - 10) * a - 55; if (v > 6) r -= 36; } return r >> 3; };
+  const capOf = v => raw(v) - QR_EC[v] * QR_BL[v];
+  let v = 1; while (v <= 15 && 12 + (v < 10 ? 0 : 8) + bytes.length * 8 > capOf(v) * 8) v++;
+  if (v > 15) return null;
+  const cap = capOf(v), bits = [], put = (x, k) => { for (let i = k - 1; i >= 0; i--) bits.push(x >>> i & 1); };
+  put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+  put(0, Math.min(4, cap * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+  const data = []; for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+  for (let p = 0xec; data.length < cap; p ^= 0xec ^ 0x11) data.push(p);
+  /* Reed-Solomon over GF(256) with the polynomial 0x11d */
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = z << 1 ^ (z >>> 7) * 0x11d; z ^= (y >>> i & 1) * x; } return z; };
+  const ec = QR_EC[v], div = Array(ec).fill(0); div[ec - 1] = 1;
+  for (let i = 0, root = 1; i < ec; i++, root = mul(root, 2)) for (let j = 0; j < ec; j++) { div[j] = mul(div[j], root); if (j + 1 < ec) div[j] ^= div[j + 1]; }
+  const rs = d => { const r = Array(ec).fill(0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
+  const nb = QR_BL[v], nshort = nb - raw(v) % nb, sl = Math.floor(raw(v) / nb) - ec, blocks = [];
+  for (let i = 0, k = 0; i < nb; i++) { const len = sl + (i < nshort ? 0 : 1); blocks.push(data.slice(k, k += len)); }
+  const cw = [];
+  for (let i = 0; i <= sl; i++) blocks.forEach(b => { if (i < b.length) cw.push(b[i]); });
+  const ecs = blocks.map(rs); for (let i = 0; i < ec; i++) ecs.forEach(e => cw.push(e[i]));
+  /* function patterns: finders, timing, alignment, format and version areas */
+  const n = v * 4 + 17, M = [...Array(n)].map(() => Array(n).fill(false)), F = [...Array(n)].map(() => Array(n).fill(false));
+  const set = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+  for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy)); if (x >= 0 && x < n && y >= 0 && y < n) set(x, y, d !== 2 && d !== 4); }
+  if (v > 1) {
+    const na = Math.floor(v / 7) + 2, step = Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2, pos = [6];
+    for (let p = n - 7; pos.length < na; p -= step) pos.splice(1, 0, p);
+    pos.forEach((ax, i) => pos.forEach((ay, j) => { if ((!i && !j) || (!i && j === na - 1) || (i === na - 1 && !j)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+  }
+  const format = m => { /* level M is 00, so the data is the mask number */
+    let r = m; for (let i = 0; i < 10; i++) r = r << 1 ^ (r >>> 9) * 0x537;
+    const b = (m << 10 | r) ^ 0x5412, g = i => (b >>> i & 1) === 1;
+    for (let i = 0; i < 6; i++) set(8, i, g(i)); set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8)); for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+    for (let i = 0; i < 8; i++) set(n - 1 - i, 8, g(i)); for (let i = 8; i < 15; i++) set(8, n - 15 + i, g(i)); set(8, n - 8, true);
+  };
+  format(0);
+  if (v > 6) { let r = v; for (let i = 0; i < 12; i++) r = r << 1 ^ (r >>> 11) * 0x1f25; const b = v << 12 | r; for (let i = 0; i < 18; i++) { const d = (b >>> i & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3); set(a, c, d); set(c, a, d); } }
+  /* data in the two-column zigzag, bottom right first */
+  for (let right = n - 1, k = 0; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < n; vert++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = (right + 1 & 2) === 0 ? n - 1 - vert : vert;
+      if (!F[y][x] && k < cw.length * 8) { M[y][x] = (cw[k >>> 3] >>> 7 - (k & 7) & 1) === 1; k++; }
+    }
+  }
+  const MASK = [(x, y) => (x + y) % 2, (x, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2, (x, y) => x * y % 2 + x * y % 3, (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2];
+  const flip = m => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!F[y][x] && !MASK[m](x, y)) M[y][x] = !M[y][x]; };
+  /* the four penalty rules, to pick the mask that scans best */
+  const score = () => {
+    let s = 0, dark = 0;
+    const line = get => { let run = 0, prev, str = ''; for (let i = 0; i < n; i++) { const d = get(i); str += d ? 1 : 0; if (d === prev) { if (++run === 5) s += 3; else if (run > 5) s++; } else { prev = d; run = 1; } } for (const p of ['10111010000', '00001011101']) for (let i = str.indexOf(p); i > -1; i = str.indexOf(p, i + 1)) s += 40; };
+    for (let i = 0; i < n; i++) { line(x => M[i][x]); line(y => M[y][i]); }
+    for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const c = M[y][x]; if (c === M[y][x + 1] && c === M[y + 1][x] && c === M[y + 1][x + 1]) s += 3; }
+    M.forEach(r => r.forEach(d => { dark += d; }));
+    return s + Math.floor(Math.abs(dark * 20 / (n * n) - 10)) * 10;
+  };
+  if (mask == null) { let low = Infinity; for (let m = 0; m < 8; m++) { flip(m); format(m); const s = score(); if (s < low) { low = s; mask = m; } flip(m); } }
+  flip(mask); format(mask);
+  return M;
+}
+function qrSvg(text) {
+  const M = qr(text); if (!M) return '';
+  const n = M.length + 8; let d = '';
+  M.forEach((r, y) => r.forEach((on, x) => { if (on) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+  return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" aria-hidden="true"><rect width="${n}" height="${n}" fill="#fff"/><path fill="#000" d="${d}"/></svg>`;
+}
+/* end QR */
+
+/* ---------- guests ----------
+   The room id is a hash of the host's public key. Everything on the relay is encrypted with a key derived from
+   the room id, on topics derived from it, so the relay sees opaque text it can't tie to a room. The host signs
+   what it publishes, so a guest who knows the room can't pose as the host. Guests send requests, never orders:
+   the host checks every one against the rules before it touches the queue. */
+const CRYPTO = !!(window.crypto && crypto.subtle);
+const te = new TextEncoder(), td = new TextDecoder();
+const B32 = '0123456789abcdefghjkmnpqrstvwxyz';
+const b32 = u8 => { let s = '', acc = 0, nb = 0; for (const b of u8) { acc = (acc << 8 | b) & 0xfff; nb += 8; while (nb >= 5) s += B32[acc >>> (nb -= 5) & 31]; } return s; };
+const b64 = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const sha = async x => new Uint8Array(await crypto.subtle.digest('SHA-256', typeof x === 'string' ? te.encode(x) : x));
+const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => B32[b & 31]).join('');
+const ECDSA = {name: 'ECDSA', namedCurve: 'P-256'}, SIG = {name: 'ECDSA', hash: 'SHA-256'};
+const RID = /^[0-9a-z]{8}$/, GID = /^[0-9a-z]{16}$/;
+async function channel(room) {
+  const [k, s, q] = await Promise.all(['k', 's', 'q'].map(x => sha(`booth/${x}/${room}`)));
+  return {key: await crypto.subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']), ts: 'booth_' + b32(s).slice(0, 24), tq: 'booth_' + b32(q).slice(0, 24)};
+}
+async function seal(ch, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, ch.key, te.encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return b64(out);
+}
+/* anything from the relay: capped, decrypted and parsed into a plain object, or null */
+async function unseal(ch, s) {
+  if (typeof s !== 'string' || s.length < 40 || s.length > 4096 || !/^[\w-]+$/.test(s)) return null;
+  try {
+    const u = unb64(s), o = JSON.parse(td.decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: u.slice(0, 12)}, ch.key, u.slice(12))));
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+  } catch { return null; }
+}
+
+/* the relay: the only way guests and host reach each other. ntfy: POST to publish, server-sent events to listen.
+   Its public server caps a message at 4 KB and each address at 60 requests (one more every 5 s) and 250
+   messages a day, and keeps messages 12 hours. Anything offering pub and sub can replace this. */
+const Relay = base => ({
+  async pub(topic, text) {
+    const r = await fetchT(`${base}/${topic}?firebase=no`, 8000, {method: 'POST', body: text});
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {limit: r.status === 429});
+  },
+  sub(topic, since, onMsg, onState) {
+    let es, last = String(since), dead = false, wait = 2000, tm;
+    const go = () => {
+      es = new EventSource(`${base}/${topic}/sse?since=${encodeURIComponent(last)}`);
+      es.onopen = () => { wait = 2000; onState('ok'); };
+      es.onmessage = e => {
+        if (typeof e.data !== 'string' || e.data.length > 8192) return;
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (!m || m.event !== 'message' || typeof m.id !== 'string' || !/^\w{1,32}$/.test(m.id)) return;
+        last = m.id; onMsg(m.message, m.id);
+      };
+      es.onerror = () => { es.close(); if (dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
+    };
+    go();
+    return {close() { dead = true; clearTimeout(tm); es.close(); }};
+  }
+});
+
+/* host side */
+const party = Object.assign({room: '', jwk: null, pub: '', seq: 0, last: '', at: 0, paused: false, limit: 2, x: []}, store.get('party', {}) || {});
+if (!/^[0-9a-z]{24}$/.test(party.room) || !party.jwk) party.room = '';
+party.limit = Math.min(5, Math.max(1, Math.round(+party.limit) || 2));
+if (!Array.isArray(party.x)) party.x = [];
+const saveParty = () => store.set('party', party);
+const relayBase = () => relayOk(S.set.relay) || RELAY;
+let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '';
+const seenMsg = new Set(), rate = new Map();
+async function openParty() {
+  if (!CRYPTO) { toast('Guests need Booth on a secure address: https, or localhost for a test.'); return; }
+  const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  Object.assign(party, {room: b32(await sha(pub)).slice(0, 24), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64(pub), seq: 0, last: '', at: Math.floor(Date.now() / 1000), paused: false, x: []});
+  saveParty(); await connectParty(); renderInvite();
+}
+async function connectParty() {
+  if (!party.room || !CRYPTO) return;
+  try {
+    const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
+    P = {ch: await channel(party.room), priv, relay: Relay(relayBase())};
+    relaySt = 'wait'; renderInvite();
+    P.sub = P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
+    lastPub = ''; publishSoon(500);
+  } catch { party.room = ''; saveParty(); P = null; renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
+}
+async function closeParty() {
+  const p = P; clearTimeout(pubT); pubT = 0;
+  if (p) { await publishNow(true); p.sub.close(); clearTimeout(pubT); pubT = 0; }
+  P = null; Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: []}); saveParty();
+  seenMsg.clear(); rate.clear(); lastPub = ''; setRelay('off');
+}
+function setRelay(st) {
+  relaySt = st; renderInvite();
+  const host = esc(relayBase().replace(/^https?:\/\//, ''));
+  setNote('relay', !party.room ? null : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
+}
+/* a guest's request the host turned down, or a guest song the host removed: guests see why */
+function refuse(r, why) { party.x = [[r, why], ...party.x.filter(e => e[0] !== r)].slice(0, 12); saveParty(); publishSoon(); }
+async function onGuest(text, id) {
+  const p = P; if (!p || seenMsg.has(id)) return;
+  seenMsg.add(id); party.last = id; saveParty();
+  const o = await unseal(p.ch, text); if (!o || P !== p) return;
+  const {g, r} = o;
+  if (o.v !== 1 || !GID.test(g) || !RID.test(r) || (o.k !== 'add' && o.k !== 'drop')) return;
+  const now = Date.now(), hits = (rate.get(g) || []).filter(t => now - t < 60000);
+  if (!rate.has(g) && rate.size > 300) return;
+  hits.push(now); rate.set(g, hits);
+  if (hits.length > 6) { if (o.k === 'add' && hits.length === 7) refuse(r, 'busy'); return; }
+  if (o.k === 'drop') { // a guest can take back only their own waiting song
+    const t = S.queue.find(q => q.r === r && q.g === g); if (!t) return;
+    S.queue = S.queue.filter(q => q !== t); save(); renderQueue(); syncStandby(); return;
+  }
+  if (!VALID.test(o.i) || S.queue.some(q => q.r === r)) return;
+  if (party.paused) return refuse(r, 'paused');
+  const playing = [live && D[live].t, mixing && mixing.t].some(t => t && t.id === o.i);
+  if (playing || S.queue.some(q => q.id === o.i && !q.auto)) return refuse(r, 'dup');
+  if (S.queue.filter(q => q.g === g && !q.err).length >= party.limit) return refuse(r, 'full');
+  if (S.queue.filter(q => q.g).length >= 40) return refuse(r, 'busy');
+  /* the host fetches its own title: a guest can't name a song */
+  S.queue = S.queue.filter(t => !(t.auto && t.id === o.i));
+  const t = {u: uid(), id: o.i, title: '', author: '', g, r, by: plain(o.n, 20)};
+  let i = S.queue.length; while (i && S.queue[i - 1].auto) i--;
+  S.queue.splice(i, 0, t); save(); renderQueue(); syncStandby(); fetchMeta([t]);
+}
+/* what guests see: now playing, the next few songs, where their songs stand, and why any were turned down */
+function partyState() {
+  const it = t => { const nm = names(t), o = {i: t.id, t: (nm.song || '').slice(0, 70), a: (nm.artist || '').slice(0, 40)}; if (t.g) { o.n = t.by || ''; o.r = t.r; } if (t.auto) o.x = 1; return o; };
+  const lt = live && D[live].t, all = (mixing && mixing.t ? [mixing.t] : []).concat(S.queue.filter(t => !t.err));
+  const x = party.x.slice(), w = [];
+  all.forEach((t, i) => { if (i >= 8 && t.r) w.push([t.r, i]); });
+  S.queue.forEach(t => { if (t.r && t.err) { if (t.err === 'start') w.push([t.r, -1]); else x.unshift([t.r, 'err']); } });
+  return {v: 1, st: party.paused ? 'paused' : 'open', l: party.limit, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
+}
+/* at most one message every few seconds, and only when something changed: the relay counts every one */
+function publishSoon(ms = 3000) { if (invite.open) renderInvite(); if (P && !pubT) pubT = setTimeout(() => { pubT = 0; publishNow(); }, ms); }
+async function publishNow(closed) {
+  const p = P; if (!p) return;
+  const st = closed ? {v: 1, st: 'closed'} : partyState(), sig0 = JSON.stringify(st);
+  if (!closed && sig0 === lastPub) return;
+  lastPub = sig0; party.seq++; saveParty();
+  let msg;
+  for (;;) {
+    const d = JSON.stringify({...st, q: party.seq});
+    const s = b64(new Uint8Array(await crypto.subtle.sign(SIG, p.priv, te.encode(d))));
+    msg = await seal(p.ch, {k: party.pub, s, d});
+    if (msg.length <= 4000 || !st.up || !st.up.length) break;
+    st.up.pop();
+  }
+  try { await p.relay.pub(p.ch.ts, msg); if (relaySt !== 'ok' && P === p) setRelay('ok'); }
+  catch (e) { if (P !== p) return; lastPub = ''; setRelay(e.limit ? 'limit' : 'down'); pubT = setTimeout(() => { pubT = 0; publishNow(); }, e.limit ? 60000 : 15000); }
+}
+const guestLink = () => {
+  const u = new URL(location.href); u.search = ''; u.hash = '';
+  if (u.pathname.endsWith('/')) u.pathname += 'booth.html';
+  return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (relayBase() !== RELAY ? '&r=' + encodeURIComponent(relayBase()) : '');
+};
+function renderInvite() {
+  if (GUEST) return;
+  const on = !!party.room, btn = $('#inviteBtn');
+  $('#invOff').hidden = on; $('#invOn').hidden = !on;
+  btn.querySelector('.lbl').textContent = on ? 'Guests' : 'Invite';
+  btn.setAttribute('aria-label', on ? 'Guests: the party is open' : 'Invite guests');
+  $('#invRelay').textContent = relayBase().replace(/^https?:\/\//, '');
+  if (!on) { qrFor = ''; $('#invQr').innerHTML = ''; $('#stQr').innerHTML = ''; return; }
+  const link = guestLink();
+  if (qrFor !== link) { qrFor = link; qrCode = qrSvg(link); $('#invQr').innerHTML = qrCode; $('#stQr').innerHTML = qrCode; }
+  $('#invLink').textContent = link.replace(/^https?:\/\//, '');
+  $('#invPause').checked = party.paused; $('#invLimit').value = String(party.limit);
+  const n = S.queue.filter(t => t.g && !t.err).length, waiting = n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '';
+  const [cls, msg] = relaySt === 'down' ? ['down', 'Can’t reach the relay. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. Guests can add songs.' + waiting];
+  $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
+  $('#invLocal').hidden = !(location.protocol === 'file:' || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(location.hostname));
+}
+
+/* guest side: a phone page with no players */
+const G = Object.assign({g: '', n: '', room: '', reqs: []}, store.get('guest', {}) || {});
+let GS = {q: 0, st: 'wait', l: 2, now: null, up: [], w: new Map(), x: new Map()}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now();
+const saveG = () => store.set('guest', G);
+const WHY = {paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.'};
+const gMsg = (s, bad) => { const el = $('#gMsg'); el.textContent = s || ''; el.classList.toggle('bad', !!bad); gMsg.at = Date.now(); };
+async function guestBoot() {
+  document.body.className = 'guest'; document.title = 'Booth · add a song';
+  $('.brand small').textContent = 'Add a song to the party';
+  $('#gmain').hidden = false;
+  if (!GID.test(G.g)) G.g = CRYPTO ? rnd(16) : '';
+  G.n = plain(G.n, 20);
+  if (G.room !== ROOM || !Array.isArray(G.reqs)) { G.room = ROOM; G.reqs = []; }
+  G.reqs = G.reqs.filter(q => q && RID.test(q.r) && VALID.test(q.i)).slice(0, 20); saveG();
+  $('#gName').value = G.n; $('#gHint').innerHTML = T.gHint[PLAT];
+  if (!ROOM) { gConn = 'link'; renderGuest(); return; }
+  if (!CRYPTO) { gConn = 'secure'; renderGuest(); return; }
+  gCh = await channel(ROOM); gRelay = Relay(GRELAY);
+  let trusted = '', key = null;
+  gRelay.sub(gCh.ts, 'all', async text => {
+    const o = await unseal(gCh, text);
+    if (!o || typeof o.k !== 'string' || typeof o.s !== 'string' || typeof o.d !== 'string' || o.k.length > 100 || o.s.length > 100 || o.d.length > 4000) return;
+    try {
+      if (o.k !== trusted) { const raw = unb64(o.k); if (b32(await sha(raw)).slice(0, 24) !== ROOM) return; key = await crypto.subtle.importKey('raw', raw, ECDSA, false, ['verify']); trusted = o.k; }
+      if (!await crypto.subtle.verify(SIG, key, unb64(o.s), te.encode(o.d))) return;
+      applyState(JSON.parse(o.d));
+    } catch {}
+  }, st => { gConn = st; renderGuest(); });
+  setTimeout(renderGuest, 12000);
+  setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail)) renderGuest(); }, 5000);
+}
+function applyState(d) {
+  if (!d || typeof d !== 'object' || d.v !== 1 || !Number.isInteger(d.q) || d.q <= GS.q || GS.st === 'closed') return;
+  if (!['open', 'paused', 'closed'].includes(d.st)) return;
+  const item = o => o && typeof o === 'object' && VALID.test(o.i) ? {i: o.i, t: plain(o.t, 80), a: plain(o.a, 50), n: plain(o.n, 20), r: RID.test(o.r) ? o.r : '', g: typeof o.n === 'string', x: o.x === 1} : null;
+  const pairs = (a, ok) => new Map((Array.isArray(a) ? a.slice(0, 40) : []).filter(e => Array.isArray(e) && RID.test(e[0]) && ok(e[1])));
+  GS = {q: d.q, st: d.st, l: Number.isInteger(d.l) && d.l >= 1 && d.l <= 5 ? d.l : 2, now: item(d.now),
+    up: (Array.isArray(d.up) ? d.up.slice(0, 12) : []).map(item).filter(Boolean),
+    w: pairs(d.w, v => Number.isInteger(v)), x: pairs(d.x, v => typeof v === 'string' && Object.hasOwn(WHY, v))};
+  if (Date.now() - (gMsg.at || 0) > 4000) gMsg(''); // a note about an earlier try goes stale once the queue moves
+  renderGuest();
+}
+/* where one of this guest's songs stands: [kind, words] */
+function reqStatus(q) {
+  if (GS.now && GS.now.r === q.r) { q.seen = 'now'; q.t = GS.now.t || q.t; return ['now', 'Playing now']; }
+  const i = GS.up.findIndex(u => u.r === q.r), wi = GS.w.get(q.r);
+  if (i > -1 && GS.up[i].t) q.t = GS.up[i].t;
+  if (i > -1 || wi != null) { q.seen = q.seen || 'up'; if (q.drop) return ['send', 'Taking it back…']; const n = i > -1 ? i : wi; return ['up', n < 0 ? 'Waiting' : n === 0 ? 'Up next' : `Waiting, ${n} song${n === 1 ? '' : 's'} ahead`]; }
+  if (GS.x.has(q.r)) return ['no', WHY[GS.x.get(q.r)]];
+  if (q.drop) return ['gone', ''];
+  if (q.seen) return ['done', 'Played'];
+  if (q.fail) return ['no', q.fail];
+  return ['send', Date.now() - q.at > 20000 ? 'Not confirmed yet. The host’s screen may be asleep.' : 'Sending…'];
+}
+function renderGuest() {
+  const over = GS.st === 'closed';
+  $('#gmain').hidden = over; $('#gOver').hidden = !over;
+  if (over) return;
+  const n = GS.now, th = $('#gTh');
+  th.hidden = !n; if (n && th.dataset.id !== n.i) { th.dataset.id = n.i; th.src = thumb(n.i); }
+  txt($('#gNow'), n ? n.t || 'Loading title…' : GS.q ? 'Nothing playing yet' : 'Joining the party…');
+  $('#gNow').classList.toggle('idle', !n); txt($('#gNowA'), n ? n.a : '');
+  const row = (o, title, sub, act, nx) => `<li class="row"><img class="th" src="${thumb(o.i)}" alt="" loading="lazy"><div class="meta"><b>${nx ? '<span class="nx">Next</span>' : ''}${esc(title || 'Loading title…')}</b><span>${esc(sub)}</span></div><div class="acts">${act || ''}</div></li>`;
+  const titleOf = q => { const u = (GS.now && GS.now.r === q.r && GS.now) || GS.up.find(x => x.r === q.r); return (u && u.t) || q.t || ''; };
+  const mine = G.reqs.map(q => [q, reqStatus(q)]).filter(([, s]) => s[0] !== 'gone').slice(0, 8);
+  saveG();
+  $('#gMineCard').hidden = !mine.length;
+  $('#gMine').innerHTML = mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
+  const own = new Set(G.reqs.map(q => q.r));
+  $('#gUp').innerHTML = GS.up.length ? GS.up.map((u, i) => row(u, u.t, [own.has(u.r) ? 'Yours' : u.g ? T.by(u.n) : u.x ? 'Auto' : '', u.a].filter(Boolean).join(' · '), '', i === 0)).join('') : `<li class="emptyline">${GS.q ? 'Nothing queued yet. Yours could be next.' : 'Waiting for the host…'}</li>`;
+  const waiting = mine.filter(([, s]) => s[0] === 'up' || s[0] === 'send').length;
+  const go = $('#gGo'), field = $('#gq');
+  go.textContent = !field.value.trim() && navigator.clipboard && navigator.clipboard.readText ? T.gPaste : 'Add';
+  go.disabled = field.disabled = GS.st === 'paused' || !ROOM || !CRYPTO;
+  const lost = GS.q === 0 && Date.now() - gStart > 10000;
+  txt($('#gConn'), gConn === 'link' ? 'This link isn’t complete. Scan the code on the host’s screen again.'
+    : gConn === 'secure' ? 'This page needs a secure address (https). Scan the code on the host’s screen again.'
+    : gConn === 'down' ? 'Can’t reach the party right now. Trying again…'
+    : lost ? 'Can’t find this party. It may have ended, or the link is incomplete.'
+    : GS.st === 'paused' ? 'The host has paused requests for now.'
+    : GS.q ? `You can have ${GS.l} song${GS.l === 1 ? '' : 's'} waiting at a time${waiting ? `. You have ${waiting}.` : '.'}` : 'Connecting…');
+}
+async function guestAdd(text) {
+  const v = String(text || '').trim(); if (!v) return;
+  const r0 = parseLink(v);
+  if (!r0) { gMsg('That isn’t a song link. Find the song on YouTube Music, tap Share → Copy link, and paste it here.', true); return; }
+  if (r0.type !== 'yt') { gMsg(r0.type === 'ytlist' ? 'That’s a playlist. Share a single song.' : r0.type === 'spotify' ? 'Spotify links can’t play here. Find the song on YouTube Music.' : 'Apple Music links don’t work here. Find the song on YouTube Music.', true); return; }
+  const id = r0.id, pending = G.reqs.filter(q => ['up', 'send'].includes(reqStatus(q)[0])).length;
+  if (GS.st === 'paused') { gMsg('The host has paused requests for now.', true); return; }
+  if (!GS.q) { gMsg('Still joining the party. Try again in a moment.', true); return; }
+  if (GS.now && GS.now.i === id) { gMsg('That one is playing right now.', true); return; }
+  if (GS.up.some(u => u.i === id && !u.x)) { gMsg('That one is already waiting.', true); return; }
+  if (pending >= GS.l) { gMsg(`You have ${pending} song${pending === 1 ? '' : 's'} waiting. Add another once one plays.`, true); return; }
+  if (Date.now() - gLast < 3000) { gMsg('One moment…'); return; }
+  gLast = Date.now();
+  const q = {r: rnd(8), i: id, at: Date.now(), t: '', seen: ''};
+  G.reqs.unshift(q); G.reqs = G.reqs.slice(0, 20); saveG();
+  $('#gq').value = ''; gMsg(''); renderGuest();
+  try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'add', g: G.g, r: q.r, i: id, n: G.n})); }
+  catch (e) { q.fail = e.limit ? 'The relay is busy. Try again in a minute.' : 'Couldn’t send it. Check your connection and try again.'; }
+  if (!q.t) { const m = {id, title: '', author: ''}; await oembed(m); q.t = q.t || plain(names(m).song, 80); }
+  saveG(); renderGuest();
+}
+if (GUEST) {
+  $('#gAdd').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = $('#gq');
+    if (!f.value.trim()) {
+      try { f.value = await navigator.clipboard.readText(); } catch {}
+      if (!f.value.trim()) { f.focus(); gMsg('Tap the field and paste the song link.'); return; }
+    }
+    guestAdd(f.value);
+  });
+  $('#gq').addEventListener('input', () => { gMsg(''); renderGuest(); const v = $('#gq').value.trim(); $('#gFind').href = v && !parseLink(v) ? 'https://music.youtube.com/search?q=' + encodeURIComponent(v) : 'https://music.youtube.com/'; });
+  $('#gName').addEventListener('change', e => { G.n = plain(e.target.value, 20); e.target.value = G.n; saveG(); });
+  $('#gMine').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-r]'); if (!b) return;
+    const q = G.reqs.find(x => x.r === b.dataset.r); if (!q || q.drop) return;
+    q.drop = true; saveG(); renderGuest();
+    try { await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'drop', g: G.g, r: q.r})); } catch { q.drop = false; gMsg('Couldn’t reach the party. Try again.', true); renderGuest(); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderGuest(); });
+}
+
 /* ---------- rendering ---------- */
 function renderDecks() {
+  publishSoon();
   for (const k of ['A', 'B']) {
     const d = D[k], el = $('#deck' + k), t = d.t, isLive = live === k && !!t;
     const inMix = mixing && (mixing.from === k || mixing.to === k);
@@ -1037,6 +1507,7 @@ function renderDecks() {
   }
 }
 function renderQueue() {
+  publishSoon();
   const q = S.queue, ok = q.filter(t => !t.err).length;
   $('#qcount').textContent = q.length ? ok : '';
   $('#tabQ').title = q.length ? `${ok} song${ok === 1 ? '' : 's'} up` : '';
@@ -1053,7 +1524,7 @@ function renderQueue() {
   list.innerHTML = q.map((t, i) => {
     const c = S.cues[t.id] || {}, nm = names(t);
     const sub = t.err ? (t.err === 'start' ? 'Didn’t start. Retry or remove.' : (t.err === 101 || t.err === 150 ? 'Blocked outside YouTube. Find another version.' : 'Can’t play this one.'))
-      : [nm.artist, c.start ? 'starts ' + fmt(c.start) : '', c.out ? 'mixes out ' + fmt(c.out) : ''].filter(Boolean).join(' · ');
+      : [t.g ? T.by(t.by) : '', nm.artist, c.start ? 'starts ' + fmt(c.start) : '', c.out ? 'mixes out ' + fmt(c.out) : ''].filter(Boolean).join(' · ');
     const ib = (a, label, wide) => `<button class="ib${wide ? ' wide' : ''}" type="button" data-a="${a}" title="${esc(label)}" aria-label="${esc(label)}">${IC[a === 'rm' ? 'x' : a]}</button>`;
     const move = t.err || i <= firstOk ? '' : i === firstOk + 1 ? ib('top', T.rowNext) : ib('up', T.rowUp) + ib('top', T.rowNext, true);
     return `<li class="row${t.err ? ' err' : ''}" draggable="true" data-u="${esc(t.u)}"><img class="th" src="${thumb(t.id)}" alt="" loading="lazy" draggable="false"><div class="meta"><b>${i === firstOk ? '<span class="nx">Next</span>' : ''}${esc(nm.song || 'Loading title…')}</b><span>${t.auto ? `<span class="ap" title="${esc(T.autoTag[1])}">${esc(T.autoTag[0])}</span>` : ''}${esc(sub)}</span></div><div class="acts">${t.err === 'start' ? '<button class="btn sm" type="button" data-a="retry">Retry</button>' : move}${ib('rm', T.rowRemove)}</div></li>`;
@@ -1153,7 +1624,7 @@ const NOTES = new Map();
 function setNote(key, html, cls = '') { if (html) NOTES.set(key, [html, cls]); else NOTES.delete(key); $('#notes').innerHTML = [...NOTES.values()].map(([h, c]) => `<p class="note ${c}">${h}</p>`).join(''); }
 function toast(msg, action) {
   const el = $('#toast'); el.textContent = '';
-  const home = sheet.open ? sheet : document.body; if (el.parentNode !== home) home.append(el); // a modal sheet sits above the page
+  const home = sheet.open ? sheet : invite.open ? invite : document.body; if (el.parentNode !== home) home.append(el); // a modal sheet sits above the page
   const sp = document.createElement('span'); sp.textContent = msg; el.append(sp);
   if (action) {
     const a = document.createElement(action.fn ? 'button' : 'a'); a.textContent = action.label;
@@ -1301,6 +1772,7 @@ $('#addf').addEventListener('submit', async e => {
   if (saw) { q.value = ''; hideResults(); } else search(v);
 });
 document.addEventListener('paste', e => {
+  if (GUEST) return;
   const txt = (e.clipboardData && e.clipboardData.getData('text')) || '';
   if (typing(e.target) && e.target.id !== 'q') return;
   if (!txt.trim()) return;
@@ -1308,16 +1780,16 @@ document.addEventListener('paste', e => {
   e.preventDefault(); if (e.target.id === 'q') e.target.value = '';
   addFromText(txt, false);
 });
-window.addEventListener('dragover', e => { if (dragU) return; const ty = [...((e.dataTransfer && e.dataTransfer.types) || [])]; if (ty.includes('text/uri-list') || ty.includes('text/plain')) { e.preventDefault(); document.body.classList.add('dropping'); } });
+window.addEventListener('dragover', e => { if (dragU || GUEST) return; const ty = [...((e.dataTransfer && e.dataTransfer.types) || [])]; if (ty.includes('text/uri-list') || ty.includes('text/plain')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
 window.addEventListener('drop', e => {
-  document.body.classList.remove('dropping'); if (dragU) return;
+  document.body.classList.remove('dropping'); if (dragU || GUEST) return;
   const txt = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
   if (!txt) return; e.preventDefault();
   addFromText(txt, false).then(saw => { if (!saw) toast('Drop a YouTube Music, YouTube or Apple Music link.'); });
 });
 document.addEventListener('keydown', e => {
-  if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open) return;
+  if (GUEST || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open || invite.open) return;
   if (e.code === 'Space' && e.target.closest && e.target.closest('.toast')) return; // let Undo work from the keyboard
   if (e.code === 'Space') { e.preventDefault(); if (e.target !== document.body && e.target.blur) e.target.blur(); if (!e.repeat) mixNow(); }
   else if (e.key === 't' || e.key === 'T') { if (!e.repeat) duckOn(); }
@@ -1330,6 +1802,7 @@ $('#keyf').addEventListener('submit', e => { e.preventDefault(); S.set.key = $('
 $('#copyQ').addEventListener('click', () => copy(S.queue.map(t => 'https://music.youtube.com/watch?v=' + t.id).join('\n'), 'Queue links copied.'));
 $('#clearQ').addEventListener('click', e => twice(e.currentTarget, 'Tap again to clear', () => {
   const old = S.queue; if (!old.length) return;
+  old.forEach(t => { if (t.r) refuse(t.r, 'rm'); });
   S.queue = []; save(); renderQueue(); syncStandby();
   toast(T.cleared(old.length), {label: T.undo, fn: () => { const have = new Set(S.queue.map(t => t.u)); S.queue = old.filter(t => !have.has(t.u)).concat(S.queue); save(); renderQueue(); syncStandby(); }});
 }));
@@ -1370,16 +1843,36 @@ function updateHint() {
   $('#addHint').innerHTML = T.hint[PLAT] + (S.set.key ? ' Typing a song name searches YouTube.' : '');
   if (!S.queue.length) renderQueue();
 }
+$('#inviteBtn').addEventListener('click', () => { renderInvite(); if (!invite.open) invite.showModal(); });
+$('#invX').addEventListener('click', () => invite.close());
+invite.addEventListener('click', e => { if (e.target === invite) invite.close(); });
+$('#invOpen').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { await openParty(); } finally { b.disabled = false; } });
+$('#invCopy').addEventListener('click', () => copy(guestLink(), 'Guest link copied.'));
+$('#invPause').addEventListener('change', e => { party.paused = e.target.checked; saveParty(); renderInvite(); publishSoon(500); });
+$('#invLimit').addEventListener('change', e => { party.limit = Math.min(5, Math.max(1, +e.target.value || 2)); saveParty(); publishSoon(500); });
+$('#invClose').addEventListener('click', e => twice(e.currentTarget, 'Tap again to close', async () => { await closeParty(); toast('The party is closed. Guests can’t add songs.'); }));
+$('#relayf').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('#relay').value.trim(), ok = relayOk(v);
+  if (v && !ok) { toast('Use an https address, like https://ntfy.sh.'); return; }
+  S.set.relay = ok && ok !== RELAY ? ok : ''; $('#relay').value = S.set.relay; save(); renderInvite();
+  toast(S.set.relay ? 'Saved. The next party uses this relay.' : 'Saved. Guests use ntfy.sh.');
+});
 
 /* ---------- boot ---------- */
+if (GUEST) guestBoot();
+else {
 $('#skipNext').textContent = T.skipNext[0]; $('#skipNext').title = T.skipNext[1];
 $('#auto').checked = S.set.auto; $('#len').value = S.set.len; $('#master').value = S.set.master;
+$('#relay').value = relayOk(S.set.relay) || '';
 document.body.classList.toggle('ios', IOS);
 if (location.protocol === 'file:') setNote('file', '<b>Open Booth from a web address, not as a file.</b> YouTube won’t play inside a page opened straight from disk. Quick fix: in Terminal, <code>cd</code> to this folder, run <code>python3 -m http.server 8000</code>, then open <code>localhost:8000/booth.html</code>. Or put it on GitHub Pages.');
 if (IOS) setNote('ios', '<b>On iPhone and iPad, mixes become clean cuts.</b> Safari won’t let web pages change volume, so real fades need a laptop or an Android phone.', 'info');
 renderStyles(); renderFill(); updateHint(); applyView(S.set.view); render(); booted = true;
 if (window.YT && YT.Player) initPlayers();
-window.__booth = {D, S, get live() { return live; }, get mixing() { return mixing; }, mixNow, addFromText, parseLink};
+renderInvite(); connectParty();
+}
+window.__booth = {D, S, get live() { return live; }, get mixing() { return mixing; }, mixNow, addFromText, parseLink, party, get guest() { return GS; }};
 }
 </script>
 </body>
