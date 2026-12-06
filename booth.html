@@ -241,7 +241,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .set .dbtns{margin-top:var(--s2)}
 
 /* overlays */
-.toast{position:fixed;left:50%;bottom:var(--s5);transform:translate(-50%,12px);opacity:0;pointer-events:none;z-index:100;display:flex;align-items:center;gap:var(--s3);max-width:min(560px,calc(100% - 24px));padding:10px 10px 10px var(--s4);border-radius:var(--r-m);background:light-dark(#111112,#232326);color:#f4f3f0;border:1px solid light-dark(transparent,#ffffff17);font-size:var(--t-s);box-shadow:var(--e2);visibility:hidden;transition:opacity var(--d2) var(--ease),transform var(--d2) var(--ease),visibility 0s var(--d2)}
+.toast{position:fixed;left:50%;bottom:var(--s5);transform:translate(-50%,12px);opacity:0;pointer-events:none;z-index:100;display:flex;align-items:center;gap:var(--s3);width:max-content;max-width:min(560px,calc(100% - 24px));padding:10px 10px 10px var(--s4);border-radius:var(--r-m);background:light-dark(#111112,#232326);color:#f4f3f0;border:1px solid light-dark(transparent,#ffffff17);font-size:var(--t-s);box-shadow:var(--e2);visibility:hidden;transition:opacity var(--d2) var(--ease),transform var(--d2) var(--ease),visibility 0s var(--d2)}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto;visibility:visible;transition-delay:0s}
 .toast a,.toast button{flex:none;border:0;border-radius:var(--r-s);background:var(--go);color:var(--go-ink);font-weight:var(--w2);min-height:40px;padding:0 var(--s3);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none;font-size:var(--t-s)}
 .ghost{position:fixed;left:-10000px;top:0;width:200px;height:200px;overflow:hidden}
