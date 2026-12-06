@@ -702,8 +702,11 @@ function pickAuto() {
   const rank = (ids, strict) => ids.filter(id => ok(id, strict)).sort((a, b) => (last.get(a) || 0) - (last.get(b) || 0))[0];
   const pools = S.set.fill === 'list' ? [S.set.fillIds, [...last.keys()]] : [[...last.keys()]];
   /* avoid the last two played; with a short history, anything but what is playing beats silence */
-  for (const strict of [true, false]) for (const ids of pools) { const id = rank(ids, strict); if (id) return id; }
-  return null;
+  const pick = () => { for (const strict of [true, false]) for (const ids of pools) { const id = rank(ids, strict); if (id) return id; } return null; };
+  let id = pick();
+  /* removed picks stay out until nothing else is left; then all come back but the one removed last, so a removal never bounces straight back */
+  if (!id && passed.size > 1) { const lastOut = [...passed].pop(); passed.clear(); passed.add(lastOut); id = pick(); }
+  return id;
 }
 function fill() {
   const before = S.queue.length; let seen = false;
