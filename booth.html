@@ -67,6 +67,8 @@ code{font-size:var(--t-s);background:var(--raised);padding:1px 5px;border-radius
 .notes:not(:empty){margin-bottom:var(--s4)}
 .note{margin:0;padding:var(--s3) var(--s4);border-radius:var(--r-m);border:1px solid color-mix(in srgb,var(--go) 45%,transparent);background:color-mix(in srgb,var(--go) 14%,var(--surface));font-size:var(--t-s)}
 .note.info{border-color:var(--line);background:var(--surface)}
+.note.slim{display:flex;align-items:center;gap:var(--s2);padding:0 0 0 var(--s3);font-size:var(--t-xs);line-height:1.35}
+.note.slim span{flex:1;padding:var(--s2) 0}
 
 /* layout: the console (screen or decks) on the left, the queue on the right, in both views */
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,400px);grid-template-areas:"console queue";gap:var(--s6);padding:0 var(--gut) var(--s6);align-items:start}
@@ -617,7 +619,8 @@ const T = {
     desktop: 'In YouTube Music, choose Share → Copy link on a song, then paste it here with <kbd>Ctrl+V</kbd>.',
     touch: 'In YouTube Music, tap Share → Copy link on a song, then come back here and paste it.'
   },
-  gPaste: 'Paste'
+  gPaste: 'Paste',
+  iosNote: '<b>On iPhone and iPad, mixes are clean cuts.</b> Safari blocks fades.'
 };
 
 const STYLES = {
@@ -1900,7 +1903,8 @@ $('#auto').checked = S.set.auto; $('#len').value = S.set.len; $('#master').value
 $('#relay').value = relayOk(S.set.relay) || '';
 document.body.classList.toggle('ios', IOS);
 if (location.protocol === 'file:') setNote('file', '<b>Open Booth from a web address, not as a file.</b> YouTube won’t play inside a page opened straight from disk. Quick fix: in Terminal, <code>cd</code> to this folder, run <code>python3 -m http.server 8000</code>, then open <code>localhost:8000/booth.html</code>. Or put it on GitHub Pages.');
-if (IOS) setNote('ios', '<b>On iPhone and iPad, mixes become clean cuts.</b> Safari won’t let web pages change volume, so real fades need a laptop or an Android phone.', 'info');
+if (IOS && !store.get('iosSeen', false)) setNote('ios', `<span>${T.iosNote}</span><button class="ib" type="button" data-x="ios" title="Dismiss" aria-label="Dismiss">${IC.x}</button>`, 'info slim');
+$('#notes').addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (!b) return; store.set(b.dataset.x + 'Seen', true); setNote(b.dataset.x, null); });
 renderStyles(); renderFill(); updateHint(); applyView(S.set.view); render(); booted = true;
 if (window.YT && YT.Player) initPlayers();
 renderInvite(); connectParty();
