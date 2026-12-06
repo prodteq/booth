@@ -6,7 +6,7 @@ A calm, single-file host DJ web app for friend gatherings. One screen runs the p
 
 ## Features
 
-- **Calm host view + Take over:** Now playing, countdown, one Mix key, and the queue by default; switch to **Take over** at any time for both decks, a hardware crossfader, fade length, and saved cue points.
+- **Calm host view + Take over:** Now playing, a timeline you can drag, a Pause key (`K`), countdown, one Mix key, and the queue by default; switch to **Take over** at any time for both decks, a hardware crossfader, fade length, and saved cue points.
 - **Guests by QR code:** Open a party to show a QR code (also shown on **Big screen**). Guests add songs from their phones with per-guest turn limits, encrypted end-to-end over a public or custom `ntfy` relay.
 - **Universal links & native YouTube:** Paste links from YouTube Music, YouTube, Spotify, or Apple Music, type for live YouTube suggestions, or connect Google / a free YouTube Data API v3 key to search inside Booth, browse your playlists and Liked Music in **Library**, let guests search by song name on their phones, and save the night's **Played** set list back to YouTube as a playlist.
 - **Never go silent:** When the queue runs out, Booth adds one visible `Auto` pick from your played songs or a fallback playlist, and any person's request always jumps ahead of it.
