@@ -410,13 +410,21 @@ function applyVol() {
     if (!d.ready) continue;
     const v = Math.round(Math.max(0, Math.min(1, d.gain)) * m * 100);
     try {
+      /* unMute raises any volume under 5 to 5, so unmute first and set the volume after it */
+      if (!d.unmuted) { d.p.unMute(); d.unmuted = true; d.vol = -1; }
       if (v !== d.vol) d.p.setVolume(v);
-      if (!d.unmuted) { d.p.unMute(); d.unmuted = true; }
       d.vol = v;
     } catch {}
   }
 }
 const refreshVol = d => { d.vol = -1; d.unmuted = false; applyVol(); };
+/* the player can change its own volume (a new video, an ad): put ours back when it settles somewhere else */
+function checkVol() {
+  if (mixing || Math.abs(duck - duckTarget) > .001) return;
+  for (const d of Object.values(D)) if (d.ready && d.vol >= 0 && (safe(() => d.p.isMuted()) || safe(() => d.p.getVolume()) !== d.vol)) {
+    if ((d.drift = (d.drift || 0) + 1) >= 2) { d.drift = 0; refreshVol(d); }
+  } else d.drift = 0;
+}
 
 function cueDeck(k, t) {
   const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0;
@@ -597,7 +605,7 @@ function tick() {
     autoCheck();
     if (!mixing && !dragging && !IOS && awayOf() >= .995 && D[other(live)].st === 1) commitManual();
   }
-  if (now - lastUi > 200) { lastUi = now; paint(); }
+  if (now - lastUi > 200) { lastUi = now; checkVol(); paint(); }
 }
 try {
   const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], {type: 'text/javascript'})));
