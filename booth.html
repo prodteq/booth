@@ -1309,6 +1309,82 @@ function addTracks(items, next) {
 }
 const fetchT = (url, ms = 6000, opt = {}) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fetch(url, {...opt, signal: c.signal}).finally(() => clearTimeout(t)); };
 
+/* ---------- song info ---------- */
+const INFO = store.get('info', {}) || {}, infoQ = new Map();
+const lyrNorm = x => x.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+/* LRC text → [[seconds, text], ...] sorted; a line may carry several time tags */
+const lrcParse = txt => {
+  const out = [];
+  for (const ln of String(txt || '').split(/\r?\n/)) {
+    const ts = [...ln.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)], x = ln.replace(/\[[^\]]*\]/g, '').trim();
+    for (const m of ts) out.push([+m[1] * 60 + +m[2], x]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+};
+/* a line with no letters or digits (empty, ♪) ends a span */
+const voxSpans = ls => {
+  const sp = [];
+  ls.forEach(([t, x], i) => {
+    if (!lyrNorm(x)) return;
+    const e = Math.min(i + 1 < ls.length ? ls[i + 1][0] : Infinity, t + 6), l = sp[sp.length - 1];
+    if (l && t - l[1] < 2.5) l[1] = Math.max(l[1], e); else sp.push([t, e]);
+  });
+  return sp;
+};
+const chorusAt = ls => {
+  const n = new Map(), out = [];
+  for (const [, x] of ls) { const k = lyrNorm(x); if (k) n.set(k, (n.get(k) || 0) + 1); }
+  let p = -Infinity;
+  for (const [t, x] of ls) if (n.get(lyrNorm(x)) >= 3) { if (t - p >= 8) out.push(t); p = t; }
+  return out;
+};
+/* LRCLIB record → the lyric part of Info */
+const lyricInfo = (r, dur) => {
+  const none = {vox: null, intro: null, outro: null, chorus: [], src: ''};
+  if (!r || !r.syncedLyrics || (dur > 0 && Math.abs(r.duration - dur) > 3)) return none;
+  const ls = lrcParse(r.syncedLyrics), vox = voxSpans(ls);
+  return vox.length ? {vox, intro: vox[0][0], outro: vox[vox.length - 1][1], chorus: chorusAt(ls), src: 'lrclib'} : none;
+};
+async function lrcFind(a, s, dur) {
+  const q = `https://lrclib.net/api/%s?artist_name=${encodeURIComponent(a)}&track_name=${encodeURIComponent(s)}`, o = {referrerPolicy: 'no-referrer'};
+  if (dur > 0) {
+    const r = await fetchT(q.replace('%s', 'get') + '&duration=' + Math.round(dur), 8000, o);
+    const j = r.ok ? await r.json() : null;
+    if (j && j.syncedLyrics) return j;
+  }
+  const r = await fetchT(q.replace('%s', 'search'), 8000, o);
+  const l = r.ok ? await r.json() : [];
+  return (Array.isArray(l) ? l : []).find(x => x && x.syncedLyrics && (!dur || Math.abs(x.duration - dur) <= 3)) || null;
+}
+async function dzFind(a, s, dur) {
+  const q = `artist:"${a.replace(/"/g, '')}" track:"${s.replace(/"/g, '')}"`;
+  const r = await jsonp('https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=3&output=jsonp', 8000);
+  /* a music video often runs longer than the track; bpm and gain do not depend on that */
+  const l = r && Array.isArray(r.data) ? r.data : [], h = l.find(x => !dur || Math.abs(x.duration - dur) <= 6) || l[0];
+  return h ? jsonp(`https://api.deezer.com/track/${+h.id}?output=jsonp`, 8000) : null;
+}
+const infoData = i => i.bpm > 0 || i.gain != null || !!i.vox;
+async function infoLook(t, dur) {
+  const {artist: a, song: s} = names(t);
+  if (!a || !s) return null;
+  const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => null), dzFind(a, s, dur).catch(() => null)]);
+  const i = {v: 1, at: Date.now(), bpm: z && z.bpm > 0 ? z.bpm : 0, gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
+  INFO[t.id] = i;
+  Object.keys(INFO).sort((x, y) => INFO[y].at - INFO[x].at).slice(300).forEach(k => delete INFO[k]);
+  store.set('info', INFO);
+  return i;
+}
+function infoOf(t) { const i = t && INFO[t.id]; return i && i.v === 1 ? i : null; }
+async function songInfo(t, dur) {
+  try {
+    if (S.set.info === false || !t || !VALID.test(t.id)) return null;
+    const c = infoOf(t);
+    if (c && (infoData(c) || Date.now() - c.at < 7 * 864e5)) return c;
+    if (!infoQ.has(t.id)) infoQ.set(t.id, infoLook(t, +dur || 0).finally(() => infoQ.delete(t.id)));
+    return await infoQ.get(t.id);
+  } catch { return null; }
+}
+
 /* ---------- Google Sign-In + YouTube Data API v3 ---------- */
 const sget = () => { try { const v = sessionStorage.getItem('booth.gauth'); return v ? JSON.parse(v) : {}; } catch { return {}; } };
 const sset = v => { try { if (v) sessionStorage.setItem('booth.gauth', JSON.stringify(v)); else sessionStorage.removeItem('booth.gauth'); } catch {} };
