@@ -1042,6 +1042,52 @@ function settle() {
   } else if (away >= .995 && dt.st === 1) commitManual();
 }
 
+/* ---------- mix planner ---------- */
+function bridgeDur(from, to, bars) { let s = 0; for (let k = 0, n = bars * 4; k < n; k++) s += 60 / (from + (to - from) * k / n); return s; }
+function planMix(x) {
+  const {durA, cueA = {}, cueB = {}, last = [], fx = true, ios = false, rnd = Math.random} = x;
+  const A = x.ia || {}, B = x.ib || {}, a = A.bpm || 0, b = B.bpm || 0;
+  let gap = null, m = 1;
+  if (a > 0 && b > 0) for (const k of [.5, 1, 2]) { const g = Math.abs(a * k - b) / Math.max(a * k, b); if (gap === null || g < gap) { gap = g; m = k; } }
+  const gains = A.gain != null && B.gain != null;
+  const up = gap !== null && b > a * 1.06 || gains && B.gain - A.gain > 2;
+  const down = gap !== null && a > b * 1.06 || gains && A.gain - B.gain > 2;
+  const inAt = cueB.start || 0, room = B.intro != null ? B.intro - inAt : null;
+  const L = Math.min(16, Math.max(6, room ?? 8));
+  const LEN = {blend: L, layer: L, quick: 2, cut: .15, drop: 6, slow: 3, bridge: 4, rewind: .6};
+  const outOf = len => cueA.out || Math.min(durA - 2, Math.max(durA * .5, A.outro != null && durA - A.outro >= 6 ? Math.max(A.outro + .5, durA - 40) : durA - len - 1));
+  const hit = (v, t, len) => v.some(([s, e]) => s < t + len && e > t);
+  const vox = !!(A.vox && B.vox), safe = vox && !hit(A.vox, outOf(L), L) && !hit(B.vox, inAt, L);
+  const prev = (last[0] || '').split('+')[0];
+  // opts: [[key, weight]]; weight 0 = used only when the other keys repeat last[0]
+  const pick = opts => {
+    opts = opts.map(([k, w]) => [!fx && (k === 'bridge' || k === 'rewind') ? 'drop' : k, w]);
+    const o = opts.filter(([k]) => k !== prev); if (o.length) opts = o;
+    let r = rnd() * opts.reduce((s, [, w]) => s + w, 0);
+    return (opts.find(([, w]) => (r -= w) < 0) || opts[opts.length - 1])[0];
+  };
+  const F = (name, at, o = {}) => ({name, at, o});
+  let key, why, f = [], br = null;
+  if (ios) { key = 'cut'; why = 'iPhone'; f = [F('impact', 'land')]; }
+  else if (gap !== null && gap <= .06 && safe) {
+    key = pick(room >= 12 ? [['layer', 1], ['blend', 0]] : [['blend', 1], ['layer', 0]]); why = 'BPM match, no vocal clash';
+    if (up && rnd() < .3) f = [F('riser', 0, {dur: L})];
+  } else if (gap > .06) {
+    key = pick([['bridge', 1], ['drop', 1]]); why = `BPM gap ${Math.round(gap * 100)}%`;
+    if (key === 'bridge') { br = {from: a, to: b / m, bars: gap <= .15 ? 4 : 8}; br.dur = bridgeDur(br.from, br.to, br.bars); f = [F('riser', 0, {dur: 4 + br.dur}), F('impact', 'land')]; }
+    else f = [F('riser', 0, {dur: 6}), F('impact', 'land'), F('sub', 'land')];
+  } else if (down) { key = pick([['slow', 1], ['blend', 1]]); why = 'Energy down'; f = [F('downer', 0, {dur: LEN[key]})]; }
+  else if (vox && !safe) { key = pick([['quick', 2], ['drop', 2], ['rewind', 1]]); why = 'Vocal clash'; }
+  else {
+    key = pick([['blend', 3], ['layer', 2], ['quick', 2], ['drop', 2], ['rewind', 1], ['cut', 1]]); why = x.ia || x.ib ? 'Free pick' : 'No song info';
+    if (key === 'drop') f = [F('impact', 'land')];
+    if (key === 'quick' && rnd() < .15) f = [F('horn', 0)];
+  }
+  if (key === 'rewind') f = [F('rewind', 0), F('impact', 'land')];
+  const horn = last.slice(0, 3).some(k => k.includes('horn'));
+  return {key, out: outOf(LEN[key]), inAt, len: LEN[key], bridge: br, fx: fx ? f.filter(e => !(horn && e.name === 'horn')) : [], why: why + ': ' + key};
+}
+
 /* ---------- clock ---------- */
 let lastUi = 0;
 function tick() {
