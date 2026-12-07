@@ -1011,7 +1011,8 @@ const FX = (() => {
     level(x) { lvl = Math.max(0, Math.min(1, x)); if (out) out.gain.setTargetAtTime(lvl, ac.currentTime, .05); },
     /* a sound queued while the context is suspended would fire late, so locked means no sound */
     play(name, o = {}) { return (ac && ac.state === 'running' && lvl > 0 && make(ac, bus, name, ac.currentTime + .01 + (o.at || 0), o)) || nop; },
-    bridge(from, to, bars, o = {}) { return {dur: bridgeDur(from, to, bars), ...FX.play('bridge', {...o, from, to, bars})}; },
+    /* dur 0 when nothing plays (locked or off), so the mix does not wait in silence */
+    bridge(from, to, bars, o = {}) { const h = FX.play('bridge', {...o, from, to, bars}); return {dur: h.dur || 0, stop: h.stop}; },
     make
   };
 })();
@@ -1075,7 +1076,7 @@ function stepMix(now) {
   setFader(m.from === 'A' ? p : 1 - p);
   if (p >= 1 && m.br) {
     /* A is out: the beat plays alone, then B lands */
-    if (!m.beat) { m.beat = FX.bridge(m.br.from, m.br.to, m.br.bars); m.landAt = now + m.br.dur * 1000; stopDeck(m.from); }
+    if (!m.beat) { m.beat = FX.bridge(m.br.from, m.br.to, m.br.bars); m.landAt = now + m.beat.dur * 1000; stopDeck(m.from); }
     if (now < m.landAt) return;
   }
   if (p >= 1) { if (m.st.kind === 'seq') beginLanding(now); else finish(); }
@@ -1131,8 +1132,10 @@ function prefetch(d) {
   for (const [t, s] of [[d.t, dur], [n, durOf(n)]]) if (t) { const had = infoOf(t); songInfo(t, s).then(i => { if (i && i !== had) planFor = ''; }); }
 }
 function manualBridge(a, b) {
-  const x = {from: (infoOf(a) || {}).bpm || 120, to: (infoOf(b) || {}).bpm || 120, bars: 4};
-  return {...x, dur: bridgeDur(x.from, x.to, x.bars)};
+  const from = (infoOf(a) || {}).bpm || 120, y = (infoOf(b) || {}).bpm || from;
+  /* half or double time is the same groove: glide to the nearest one */
+  const to = [y, y * 2, y / 2].reduce((p, q) => Math.abs(q - from) < Math.abs(p - from) ? q : p), bars = Math.abs(to - from) / Math.max(to, from) <= .15 ? 4 : 8;
+  return {from, to, bars, dur: bridgeDur(from, to, bars)};
 }
 /* a drag on a progress line: {bar, k, dur, f, id}; Auto-mix waits until it ends */
 let scrub = null;
@@ -1413,7 +1416,7 @@ async function infoLook(t, dur) {
   if (!a || !s) return null;
   let bad = false;
   const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => (bad = true, null)), dzFind(a, s, dur).catch(() => (bad = true, null))]);
-  const i = {v: 1, at: Date.now(), bpm: z && z.bpm > 0 ? z.bpm : 0, gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
+  const i = {v: 1, at: Date.now(), dur, bpm: z && z.bpm > 0 ? z.bpm : 0, gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
   /* a timeout or offline moment is not an answer: look again next time */
   if (bad) return i;
   INFO[t.id] = i;
@@ -1426,7 +1429,8 @@ async function songInfo(t, dur) {
   try {
     if (S.set.info === false || !t || !VALID.test(t.id)) return null;
     const c = infoOf(t);
-    if (c && (infoData(c) || Date.now() - c.at < 7 * 864e5)) return c;
+    /* a lookup without a length skipped the timing check; redo it once the length is known */
+    if (c && (infoData(c) || Date.now() - c.at < 7 * 864e5) && !(dur > 0 && !c.dur)) return c;
     if (!infoQ.has(t.id)) infoQ.set(t.id, infoLook(t, +dur || 0).finally(() => infoQ.delete(t.id)));
     return await infoQ.get(t.id);
   } catch { return null; }
@@ -2415,10 +2419,10 @@ function renderStyles() {
   const cur = styleNow();
   $('#styles').innerHTML = Object.entries(STYLES).map(([k, s]) => `<button type="button" data-s="${k}" aria-pressed="${cur === k}"${IOS && k !== 'cut' ? ' disabled' : ''}><b>${s.name}</b><small>${s.hint}</small></button>`).join('');
   const st = STYLES[cur];
-  $('#lenWrap').classList.toggle('off', st.fixed != null);
-  $('#len').disabled = st.fixed != null;
+  $('#lenWrap').classList.toggle('off', st.fixed != null || cur === 'smart');
+  $('#len').disabled = st.fixed != null || cur === 'smart';
   $('#lenLabel').textContent = st.kind === 'seq' ? 'Fade-out' : 'Fade length';
-  $('#lenV').textContent = (st.fixed != null ? st.fixed : S.set.len) + 's';
+  $('#lenV').textContent = cur === 'smart' ? 'Auto' : (st.fixed != null ? st.fixed : S.set.len) + 's';
   $('#autoSub').textContent = S.set.auto ? `${st.name} into each next song` : 'Off: you press Mix';
 }
 function statusText() {

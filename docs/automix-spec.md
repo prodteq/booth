@@ -1,6 +1,6 @@
 # Smart automix: spec, design, tasks
 
-Status: draft 2, 2026-12-07. T1–T3 merged. Owner: architect (Claude Code cloud session).
+Status: draft 3, 2026-12-07. T1–T4 merged. Owner: architect (Claude Code cloud session).
 This file is the contract for every agent on this work. If code and this file disagree, stop and ask the architect.
 
 ## 1. Goal
@@ -82,7 +82,7 @@ const FX = {
   unlock(),                    // create or resume the AudioContext; call from a user gesture; safe to call many times
   level(v),                    // 0..1 output level of the whole layer; T4 calls it from applyVol()
   play(name, o = {}),          // schedule one sound; returns {stop()}; returns a no-op handle when locked, off or unknown
-  bridge(from, to, bars, o={}),// drum loop with a tempo glide; returns {stop(), dur} where dur === bridgeDur(from, to, bars)
+  bridge(from, to, bars, o={}),// drum loop with a tempo glide; returns {stop(), dur}: dur === bridgeDur(from, to, bars), or 0 when nothing plays
   make(ctx, dest, name, t0, o) // build any sound (or 'bridge') on any BaseAudioContext; play(), bridge() and the tests use it
 };
 ```
@@ -215,6 +215,17 @@ Rules, in order:
 | T3: energy down with a vocal clash gives `slow` or `blend` | Accepted for now. Watch in testing. |
 | T1: `play()` gives no sound while the AudioContext is suspended | Accepted. T4 must call `FX.unlock()` on user gestures. |
 | `FX`, `songInfo`, `planMix` are inside the page's block scope | Tests inject a line into the served copy to reach them. The repo file does not expose them. |
+
+### After T4
+
+| Item | Decision |
+|---|---|
+| Real YouTube does not play in the cloud container (YouTube blocks it) | T4 checks ran on a fake YouTube player. H2 on the Mac mini is the first real playback check. |
+| A locked or muted sound layer made the bridge wait in silence | Fixed. `FX.bridge` returns `dur` 0 and B lands at once. |
+| Manual bridge glided 178 → 120 BPM | Fixed. It glides to the nearest of B, B×2, B÷2 and uses 8 bars above a 15% change. |
+| Fade-length slider looked active with Smart | Fixed. It is off and shows "Auto". |
+| Song info looked up with no length skipped the timing check | Fixed. Info keeps `dur`, and Booth looks up again when the length is known. |
+| `startFirst` waits forever when a video never plays | Existing defect, not in scope. Reported. |
 
 ## 7. Checks
 
