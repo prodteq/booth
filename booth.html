@@ -520,6 +520,10 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
         <div class="add" id="fillRow"><input id="fillUrl" type="text" placeholder="Paste a playlist link" aria-label="Playlist link" spellcheck="false"><button class="btn" type="submit">Save</button></div>
         <p class="sub" id="fillSub" style="margin:0"></p>
       </form>
+      <div style="display:grid;gap:var(--s4);margin:var(--s5) 0">
+        <label class="sw"><input type="checkbox" id="fxOn"><span class="knob"></span><span><b>Effects</b><small>Risers, impacts and a bridge beat between songs</small></span></label>
+        <label class="sw"><input type="checkbox" id="infoOn"><span class="knob"></span><span><b>Song info</b><small>Finds the tempo and the vocals so Smart can plan each mix. Booth sends the artist, title and length to lrclib.net and deezer.com.</small></span></label>
+      </div>
       <div class="set" role="group" aria-labelledby="qtoolsL">
         <span class="lb" id="qtoolsL">Queue</span>
         <div class="dbtns"><button class="btn sm" type="button" id="copyQ">Copy queue links</button><button class="btn sm" type="button" id="clearQ">Clear queue</button><button class="btn sm" type="button" id="clearH">Clear played</button><button class="btn sm" type="button" id="clearC">Forget start points</button></div>
@@ -551,7 +555,7 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
         <li><b>Guests add songs</b> by scanning the code under Invite. They can paste YouTube, Spotify or Apple Music links, or search by song name when Google or a YouTube key is connected. You can pause requests or remove any song.</li>
         <li><b>The music keeps going.</b> When the queue runs out, Booth adds a song from your Played list, marked Auto in the queue. Change this above.</li>
         <li><b>Pause and jump.</b> Tap the pause button beside the timeline, or press <kbd>K</kbd>. Drag the timeline to jump to any part of the live song.</li>
-        <li><b>Take over</b> shows both decks, the crossfader, the six transition styles, volume and fade length. Press Done to hand back; the music and the queue carry on.</li>
+        <li><b>Take over</b> shows both decks, the crossfader, the transition styles (Smart picks one for each song), volume and fade length. Press Done to hand back; the music and the queue carry on.</li>
         <li><b>Skip slow intros.</b> In Take over, when the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
         <li><b>Talk over the music.</b> Hold <kbd>T</kbd> on a keyboard, or hold “Hold to talk” in Take over, to dip the volume for a toast.</li>
         <li><b>On the TV,</b> Big screen plays the video full-screen with the song name large, and crossfades with the audio. On a keyboard, press <kbd>F</kbd>.</li>
@@ -737,12 +741,15 @@ const T = {
 };
 
 const STYLES = {
+  smart: {name: 'Smart', hint: 'Picks for each song', kind: 'overlap'},
   blend: {name: 'Blend', hint: 'Smooth fade', kind: 'overlap'},
   layer: {name: 'Layer', hint: 'Next song starts first', kind: 'overlap'},
   quick: {name: 'Quick', hint: '2-second swap', kind: 'overlap', fixed: 2},
   cut:   {name: 'Cut', hint: 'Instant', kind: 'overlap', fixed: 0.15},
   drop:  {name: 'Drop', hint: 'Fade, then slam', kind: 'seq'},
-  slow:  {name: 'Slow-mo', hint: 'Wind it down', kind: 'seq', fixed: 3}
+  slow:  {name: 'Slow-mo', hint: 'Wind it down', kind: 'seq', fixed: 3},
+  bridge: {name: 'Bridge', hint: 'A beat carries the change', kind: 'seq'},
+  rewind: {name: 'Rewind', hint: 'Spin back, slam in', kind: 'seq', fixed: 0.6}
 };
 const DEMO = ['OPf0YbXqDm0', 'JGwWNGJdvx8', 'kJQP7kiw5Fk', 'ZbZSe6N_BXs'];
 
@@ -755,7 +762,7 @@ const S = {
   history: (store.get('history', []) || []).filter(t => t && VALID.test(t.id)),
   playlists: (store.get('playlists', []) || []).filter(p => p && typeof p.id === 'string' && Array.isArray(p.ids)),
   cues: store.get('cues', {}) || {},
-  set: Object.assign({style: 'blend', len: 8, auto: true, master: 90, key: '', clientId: '', theme: 'auto', fill: 'played', fillIds: [], view: 'host'}, store.get('settings', {}))
+  set: Object.assign({style: 'smart', len: 8, auto: true, master: 90, key: '', clientId: '', theme: 'auto', fill: 'played', fillIds: [], view: 'host', fx: true, info: true}, store.get('settings', {}))
 };
 {
   const rawTh = safe(() => localStorage.getItem('booth.theme')) || S.set.theme;
@@ -813,6 +820,7 @@ const awayOf = () => live === 'A' ? faderVal() : 1 - faderVal();
 
 function applyVol() {
   const m = (S.set.master / 100) * (1 - 0.75 * duck);
+  FX.level(S.set.fx === false ? 0 : m * 0.8);
   for (const d of Object.values(D)) {
     if (!d.ready) continue;
     const v = Math.round(Math.max(0, Math.min(1, d.gain)) * m * 100);
@@ -1010,6 +1018,7 @@ const FX = (() => {
 
 /* ---------- mixing ---------- */
 function mixNow(key) {
+  const smart = (key || S.set.style) === 'smart';
   key = IOS ? 'cut' : (key || S.set.style);
   if (!ytOk) { toast('The YouTube player hasn’t loaded yet.'); return; }
   if (mixing) { land(); return; }
@@ -1017,8 +1026,14 @@ function mixNow(key) {
   const from = live, to = other(live), dt = D[to];
   let t = dt.t && !dt.t.err ? dt.t : null;
   if (!t) { t = nextUp(); if (!t) { toast('Queue is empty. Paste a link to add a song.'); return; } cueDeck(to, t); }
+  const p = smart ? planNow(D[from], t) : null;
+  if (p) { key = p.key; planKeys = [key + (p.fx.some(e => e.name === 'horn') ? '+horn' : ''), ...planKeys].slice(0, 4); }
+  if (S.set.fx === false && (key === 'bridge' || key === 'rewind')) key = 'drop';
+  const fx = p ? p.fx : key === 'rewind' ? [{name: 'rewind', at: 0}, {name: 'impact', at: 'land'}] : [];
+  const br = key !== 'bridge' ? null : p ? p.bridge : manualBridge(D[from].t, t);
+  for (const e of fx) if (e.at !== 'land') FX.play(e.name, {...e.o, at: e.at});
   const st = STYLES[key], now = performance.now();
-  mixing = {from, to, t, key, st, dur: lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
+  mixing = {from, to, t, key, st, plan: p, fx, br, dur: p ? p.len : lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
   removeFromQueue(t.u);
   if (st.kind === 'overlap' && dt.st !== 1 && dt.st !== 3) { dt.gain = 0; startDeck(to); }
   requestWake(); render();
@@ -1040,7 +1055,7 @@ function land() {
 function stepMix(now) {
   const m = mixing, df = D[m.from], dt = D[m.to];
   if (m.phase === 'wait' || m.phase === 'land') {
-    if (dt.st === 1) { if (m.phase === 'land') finish(); else { m.phase = 'run'; m.t0 = now; } }
+    if (dt.st === 1) { for (const e of m.fx) if (e.at === 'land') FX.play(e.name, e.o); if (m.phase === 'land') finish(); else { m.phase = 'run'; m.t0 = now; } }
     else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. Press Mix to start it by hand.`);
     return;
   }
@@ -1051,15 +1066,23 @@ function stepMix(now) {
     case 'layer': gi = Math.min(1, p / .7); go = p < .75 ? 1 : Math.max(0, 1 - (p - .75) / .25); break;
     case 'cut': go = 1 - p; gi = p; break;
     case 'drop': go = Math.pow(1 - p, 1.6); break;
+    case 'rewind': go = p < .5 ? 1 : 0; break;
+    case 'bridge': go = Math.cos(p * Math.PI / 2); break;
     case 'slow': { go = Math.pow(1 - p, 1.2); const r = [1, .75, .5, .25][Math.min(3, Math.floor(p * 4))]; if (r !== m.rate) { m.rate = r; try { df.p.setPlaybackRate(r); } catch {} } break; }
     default: go = Math.cos(p * Math.PI / 2); gi = Math.sin(p * Math.PI / 2);
   }
   df.gain = go; dt.gain = gi; applyVol();
   setFader(m.from === 'A' ? p : 1 - p);
+  if (p >= 1 && m.br) {
+    /* A is out: the beat plays alone, then B lands */
+    if (!m.beat) { m.beat = FX.bridge(m.br.from, m.br.to, m.br.bars); m.landAt = now + m.br.dur * 1000; stopDeck(m.from); }
+    if (now < m.landAt) return;
+  }
   if (p >= 1) { if (m.st.kind === 'seq') beginLanding(now); else finish(); }
 }
 function beginLanding(now) {
   const m = mixing;
+  if (m.beat) m.beat.stop();
   D[m.from].gain = 0; applyVol(); stopDeck(m.from);
   m.phase = 'land'; m.deadline = now + 9000;
   D[m.to].gain = 1; setFader(m.to === 'A' ? 0 : 1);
@@ -1089,13 +1112,34 @@ function mixPoint(d) {
   const dur = safe(() => d.p.getDuration()) || 0;
   const st = STYLES[styleNow()];
   const out = !d.ignoreOut && cueOf(d.t).out;
-  return {dur, at: out || Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
+  const n = S.set.style === 'smart' && dur > 8 && nextUp(), plan = n ? planNow(d, n) : null;
+  return {dur, at: plan ? plan.out : out || Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st, plan};
+}
+/* Smart: one plan for each live song and next song; new song info makes it stale */
+let plan = null, planFor = '', planKeys = [], infoFor = '';
+function planNow(d, t) {
+  const durA = safe(() => d.p.getDuration()) || 0, cueA = d.ignoreOut ? {} : cueOf(d.t), cueB = cueOf(t);
+  const f = [d.t.u, t.u, durA, cueA.out, cueB.start, S.set.fx].join();
+  if (f !== planFor) { planFor = f; plan = planMix({durA, ia: infoOf(d.t), ib: infoOf(t), cueA, cueB, last: planKeys, fx: S.set.fx !== false, ios: IOS}); }
+  return plan;
+}
+const durOf = t => String((t && t.dur) || '').split(':').reduce((s, x) => s * 60 + (+x || 0), 0);
+function prefetch(d) {
+  const n = nextUp(), dur = safe(() => d.p.getDuration()) || 0, f = [d.t.u, n && n.u, S.set.info].join();
+  if (!(dur > 8) || f === infoFor) return;
+  infoFor = f;
+  for (const [t, s] of [[d.t, dur], [n, durOf(n)]]) if (t) { const had = infoOf(t); songInfo(t, s).then(i => { if (i && i !== had) planFor = ''; }); }
+}
+function manualBridge(a, b) {
+  const x = {from: (infoOf(a) || {}).bpm || 120, to: (infoOf(b) || {}).bpm || 120, bars: 4};
+  return {...x, dur: bridgeDur(x.from, x.to, x.bars)};
 }
 /* a drag on a progress line: {bar, k, dur, f, id}; Auto-mix waits until it ends */
 let scrub = null;
 function autoCheck() {
   const d = D[live]; if (!d || !d.ready || !d.t) return;
   if (d.st === 0) { if (nextUp()) mixNow(S.set.auto ? S.set.style : 'cut'); return; }
+  prefetch(d);
   if (!S.set.auto || d.st !== 1 || dragging || scrub) return;
   const {dur, at} = mixPoint(d); if (!(dur > 8)) return;
   const cur = safe(() => d.p.getCurrentTime()) || 0;
@@ -2390,8 +2434,8 @@ function statusText() {
 function mixSubText() {
   const d = live && D[live];
   if (d && !mixing && S.set.auto && d.st === 1 && nextUp()) {
-    const {dur, at} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
-    if (dur > 8) return T.mixSub.auto(fmt(at - cur));
+    const {dur, at, plan} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
+    if (dur > 8) return T.mixSub.auto(fmt(at - cur)) + (plan ? ' · ' + plan.why : '');
   }
   return TOUCH ? '' : T.mixSub.key;
 }
@@ -2523,9 +2567,9 @@ function openSheet(help, secId) {
 const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|password|url|email)$/.test(el.type)));
 $('#themeBtn').addEventListener('click', () => applyTheme(curTheme() === 'dark' ? 'light' : 'dark'));
 $('#themeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-theme-opt]'); if (b) applyTheme(b.dataset.themeOpt); });
-$('#mix').addEventListener('click', e => { if (!live && !nextUp()) { $('#q').focus(); return; } e.currentTarget.blur(); mixNow(); });
+$('#mix').addEventListener('click', e => { FX.unlock(); if (!live && !nextUp()) { $('#q').focus(); return; } e.currentTarget.blur(); mixNow(); });
 $('#resume').addEventListener('click', () => { if (live) { safe(() => D[live].p.playVideo()); requestWake(); } $('#paused').hidden = true; });
-$('#stMix').addEventListener('click', () => mixNow());
+$('#stMix').addEventListener('click', () => { FX.unlock(); mixNow(); });
 $('#stPP').addEventListener('click', togglePlay);
 $('#nowPP').addEventListener('click', togglePlay);
 $('#stExit').addEventListener('click', () => toggleStage(false));
@@ -2575,6 +2619,8 @@ $('#styles').addEventListener('click', e => { const b = e.target.closest('button
 $('#len').addEventListener('input', e => { S.set.len = +e.target.value; save(); renderStyles(); });
 $('#auto').addEventListener('change', e => { S.set.auto = e.target.checked; save(); renderStyles(); paint(); });
 $('#master').addEventListener('input', e => { S.set.master = +e.target.value; save(); applyVol(); });
+$('#fxOn').addEventListener('change', e => { S.set.fx = e.target.checked; save(); applyVol(); });
+$('#infoOn').addEventListener('change', e => { S.set.info = e.target.checked; save(); });
 const talk = $('#talk');
 const duckOn = () => { duckTarget = 1; talk.classList.add('on'); };
 const duckOff = () => { duckTarget = 0; talk.classList.remove('on'); };
@@ -2785,13 +2831,14 @@ window.addEventListener('drop', e => {
 document.addEventListener('keydown', e => {
   if (GUEST || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open || invite.open) return;
   if (e.code === 'Space' && e.target.closest && e.target.closest('.toast')) return; // let Undo work from the keyboard
-  if (e.code === 'Space') { e.preventDefault(); if (e.target !== document.body && e.target.blur) e.target.blur(); if (!e.repeat) mixNow(); }
+  if (e.code === 'Space') { e.preventDefault(); if (e.target !== document.body && e.target.blur) e.target.blur(); if (!e.repeat) { FX.unlock(); mixNow(); } }
   else if (e.key === 't' || e.key === 'T') { if (!e.repeat) duckOn(); }
   else if (e.key === 'f' || e.key === 'F') toggleStage();
   else if (e.key === 'k' || e.key === 'K') { if (!e.repeat) togglePlay(); }
   else if (e.key === 'Escape') { if (stage) toggleStage(false); hideResults(); }
 });
 document.addEventListener('keyup', e => { if (e.key === 't' || e.key === 'T') duckOff(); });
+if (!GUEST) for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => FX.unlock(), {once: true});
 
 $('#googlef').addEventListener('submit', e => {
   e.preventDefault();
@@ -2867,6 +2914,7 @@ if (GUEST) guestBoot();
 else {
 $('#skipNext').textContent = T.skipNext[0]; $('#skipNext').title = T.skipNext[1];
 $('#auto').checked = S.set.auto; $('#len').value = S.set.len; $('#master').value = S.set.master;
+$('#fxOn').checked = S.set.fx !== false; $('#infoOn').checked = S.set.info !== false;
 $('#clientId').value = S.set.clientId || ''; $('#key').value = S.set.key || '';
 $('#originTxt').textContent = /^https?:$/.test(location.protocol) ? location.origin : 'http://localhost:8000';
 $('#relay').value = relayOk(S.set.relay) || '';
