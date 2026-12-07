@@ -918,6 +918,96 @@ function pushHistory(t) {
   S.history = S.history.slice(0, 80); save(); renderHistory();
 }
 
+/* ---------- sound layer ---------- */
+/* every sound is synthesized; make() takes any BaseAudioContext so tests can render offline */
+const FX = (() => {
+  let ac = null, bus = null, out = null, lvl = 1;
+  const nop = {stop() {}}, nzBuf = new WeakMap();
+  const LEN = {riser: 4, downer: 3, impact: 1.5, sub: 1.2, horn: 1.16, siren: 2, rewind: .9, roll: 0, bridge: 0};
+  const noise = ctx => {
+    if (!nzBuf.has(ctx)) { const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), c = b.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1; nzBuf.set(ctx, b); }
+    return nzBuf.get(ctx);
+  };
+  function make(ctx, dest, name, t0, o = {}) {
+    if (!(name in LEN)) return null;
+    const srcs = [], v = ctx.createGain(), bpm = o.bpm || 120;
+    let d = name === 'bridge' ? bridgeDur(o.from, o.to, o.bars) : name === 'roll' ? o.dur || 480 / bpm : LEN[name];
+    if (o.dur && /^(riser|downer|siren)$/.test(name)) d = o.dur;
+    v.gain.value = o.gain ?? 1; v.connect(dest);
+    const g = (to, x = 0) => { const n = ctx.createGain(); n.gain.value = x; n.connect(to); return n; };
+    const f = (to, type, hz, q = 1) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; n.Q.value = q; n.connect(to); return n; };
+    const run = (n, t, e) => { n.start(t); n.stop(e); srcs.push(n); return n; };
+    const osc = (to, type, hz, t, e) => { const n = ctx.createOscillator(); n.type = type; n.frequency.value = hz; n.connect(to); return run(n, t, e); };
+    const nz = (to, t, e) => { const n = ctx.createBufferSource(); n.buffer = noise(ctx); n.loop = true; n.connect(to); return run(n, t, e); };
+    const ramp = (p, a, b, t, e) => { p.setValueAtTime(a, t); p.exponentialRampToValueAtTime(b, e); };
+    const hit = (to, t, a, dt) => { const n = g(to); n.gain.setValueAtTime(0, t); n.gain.linearRampToValueAtTime(a, t + .002); n.gain.exponentialRampToValueAtTime(1e-4, t + dt); return n; };
+    const sat = (to, k) => { const n = ctx.createWaveShaper(), c = new Float32Array(1024); for (let i = 0; i < 1024; i++) c[i] = Math.tanh(k * (i / 511.5 - 1)) / Math.tanh(k); n.curve = c; n.connect(to); return n; };
+    const kick = t => { const s = osc(sat(hit(v, t, .62, .38), 1.5), 'sine', 160, t, t + .38); ramp(s.frequency, 160, 45, t, t + .1); };
+    const snare = (t, a) => { nz(f(hit(v, t, a, .12), 'highpass', 1500), t, t + .12); osc(hit(v, t, a * .6, .07), 'triangle', 190, t, t + .07); };
+    const clap = t => { const e = g(v); for (const x of [0, .01, .02]) { e.gain.setValueAtTime(.4, t + x); e.gain.exponentialRampToValueAtTime(.06, t + x + .009); } e.gain.exponentialRampToValueAtTime(1e-4, t + .22); nz(f(e, 'bandpass', 1200, 1.5), t, t + .22); };
+    const hat = (t, a) => nz(f(hit(v, t, a, .05), 'highpass', 7500), t, t + .05);
+    const e = t0 + d;
+    switch (name) {
+      case 'riser': { const a = g(v); ramp(a.gain, .003, .7, t0, e); a.gain.linearRampToValueAtTime(0, e + .03);
+        const bp = f(a, 'bandpass', 300, 3); ramp(bp.frequency, 300, 9000, t0, e); nz(bp, t0, e + .03);
+        const lp = f(g(a, .5), 'lowpass', 500, 4); ramp(lp.frequency, 500, 7000, t0, e);
+        for (const m of [1, 1.006, 1.5]) ramp(osc(g(lp, .3), 'sawtooth', 110 * m, t0, e + .03).frequency, 110 * m, 880 * m, t0, e);
+        break; }
+      case 'downer': { const a = g(v); ramp(a.gain, .4, .001, t0, e);
+        const lp = f(a, 'lowpass', 8000, 4); ramp(lp.frequency, 8000, 120, t0, e); nz(lp, t0, e);
+        ramp(osc(g(a, .4), 'sine', 500, t0, e).frequency, 500, 40, t0, e);
+        break; }
+      case 'impact': { ramp(osc(sat(hit(v, t0, .48, 1.5), 2), 'sine', 120, t0, e).frequency, 120, 36, t0, t0 + .6);
+        const lp = f(hit(v, t0, .24, .9), 'lowpass', 9000); ramp(lp.frequency, 9000, 250, t0, t0 + .5); nz(lp, t0, t0 + .9);
+        nz(f(hit(v, t0, .06, 1.5), 'bandpass', 900, .7), t0, e);
+        break; }
+      case 'sub': ramp(osc(sat(hit(v, t0, .75, d), 2), 'sine', 55, t0, e).frequency, 55, 35, t0, e); break;
+      case 'horn': { const a = g(v), pre = g(sat(f(f(a, 'lowpass', 4500), 'highpass', 300), 3), .3), os = [1, 1.008, .993, 2.004].map(m => [m, osc(pre, 'sawtooth', 466 * m, t0, e)]);
+        for (const [x, l] of [[0, .13], [.18, .13], [.36, .8]]) {
+          a.gain.setValueAtTime(0, t0 + x); a.gain.linearRampToValueAtTime(.36, t0 + x + .01); a.gain.setValueAtTime(.36, t0 + x + l - .03); a.gain.linearRampToValueAtTime(0, t0 + x + l);
+          for (const [m, n] of os) ramp(n.frequency, 430 * m, 466 * m, t0 + x, t0 + x + .05);
+        }
+        break; }
+      case 'siren': { const a = g(v), dl = ctx.createDelay(1);
+        dl.delayTime.value = .3; a.connect(dl); dl.connect(g(dl, .35)); dl.connect(v);
+        a.gain.setValueAtTime(0, t0); a.gain.linearRampToValueAtTime(.25, t0 + .02); a.gain.setValueAtTime(.25, e - .1); a.gain.linearRampToValueAtTime(0, e);
+        const s = osc(f(a, 'lowpass', 3000), 'square', 650, t0, e);
+        ramp(osc(g(s.frequency, 300), 'sine', 3, t0, e).frequency, 3, 8, t0, e);
+        break; }
+      case 'rewind': { const a = g(v); a.gain.setValueAtTime(0, t0); a.gain.linearRampToValueAtTime(1.2, t0 + .03); a.gain.exponentialRampToValueAtTime(.001, e);
+        const bp = f(a, 'bandpass', 5000, 5); ramp(bp.frequency, 5000, 150, t0, e); nz(bp, t0, e);
+        const s = osc(f(g(a, .25), 'lowpass', 2500), 'sawtooth', 1200, t0, e); ramp(s.frequency, 1200, 50, t0, e);
+        osc(g(s.frequency, 120), 'sine', 14, t0, e);
+        break; }
+      case 'roll': for (let i = 0, q = d / 4; i < 4; i++) for (let t = t0 + i * q, st = 60 / bpm / 2 ** i; t < t0 + (i + 1) * q - 1e-4; t += st) snare(t, .18 + .24 * (t - t0) / d); break;
+      case 'bridge': for (let k = 0, n = o.bars * 4, t = t0; k < n; k++) {
+        const b = 60 / (o.from + (o.to - o.from) * k / n);
+        kick(t); if (k % 2) clap(t); hat(t, .12); hat(t + b / 2, .07); t += b;
+      }
+    }
+    return {dur: d, stop() {
+      const t = ctx.currentTime; v.gain.cancelScheduledValues(t); v.gain.setTargetAtTime(0, t, .02);
+      for (const n of srcs) try { n.stop(t + .15); } catch {}
+    }};
+  }
+  return {
+    unlock() {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        bus = ac.createDynamicsCompressor(); out = ac.createGain();
+        bus.threshold.value = -10; bus.knee.value = 6; bus.ratio.value = 12; bus.attack.value = .003; bus.release.value = .2;
+        out.gain.value = lvl; bus.connect(out); out.connect(ac.destination);
+      }
+      if (ac.state !== 'running') ac.resume();
+    },
+    level(x) { lvl = Math.max(0, Math.min(1, x)); if (out) out.gain.setTargetAtTime(lvl, ac.currentTime, .05); },
+    /* a sound queued while the context is suspended would fire late, so locked means no sound */
+    play(name, o = {}) { return (ac && ac.state === 'running' && lvl > 0 && make(ac, bus, name, ac.currentTime + .01 + (o.at || 0), o)) || nop; },
+    bridge(from, to, bars, o = {}) { return {dur: bridgeDur(from, to, bars), ...FX.play('bridge', {...o, from, to, bars})}; },
+    make
+  };
+})();
+
 /* ---------- mixing ---------- */
 function mixNow(key) {
   key = IOS ? 'cut' : (key || S.set.style);
