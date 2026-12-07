@@ -1367,8 +1367,11 @@ const infoData = i => i.bpm > 0 || i.gain != null || !!i.vox;
 async function infoLook(t, dur) {
   const {artist: a, song: s} = names(t);
   if (!a || !s) return null;
-  const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => null), dzFind(a, s, dur).catch(() => null)]);
+  let bad = false;
+  const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => (bad = true, null)), dzFind(a, s, dur).catch(() => (bad = true, null))]);
   const i = {v: 1, at: Date.now(), bpm: z && z.bpm > 0 ? z.bpm : 0, gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
+  /* a timeout or offline moment is not an answer: look again next time */
+  if (bad) return i;
   INFO[t.id] = i;
   Object.keys(INFO).sort((x, y) => INFO[y].at - INFO[x].at).slice(300).forEach(k => delete INFO[k]);
   store.set('info', INFO);

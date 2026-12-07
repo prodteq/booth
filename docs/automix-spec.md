@@ -1,6 +1,6 @@
 # Smart automix: spec, design, tasks
 
-Status: draft 1, 2026-12-07. Owner: architect (Claude Code cloud session).
+Status: draft 2, 2026-12-07. T1–T3 merged. Owner: architect (Claude Code cloud session).
 This file is the contract for every agent on this work. If code and this file disagree, stop and ask the architect.
 
 ## 1. Goal
@@ -128,13 +128,13 @@ Rules:
 
 1. Off switch: when `S.set.info === false`, resolve `null` and make no request.
 2. Names: use `names(t)` for `artist` and `song`.
-3. LRCLIB: `GET /api/get?artist_name=&track_name=&duration=<round(dur)>`. On 404, `GET /api/search?artist_name=&track_name=` and take the first result that has `syncedLyrics` and `|duration - dur| ≤ 3`. If `dur` is 0, take the first result with `syncedLyrics`.
+3. LRCLIB: `GET /api/get?artist_name=&track_name=&duration=<round(dur)>`. On 404, `GET /api/search?artist_name=&track_name=` and take the first result that has `syncedLyrics` and `|duration - dur| ≤ 3`. If `dur` is 0, skip `/api/get` (LRCLIB rejects `duration=0`) and take the first search result with `syncedLyrics`. Any `/api/get` answer without `syncedLyrics` also goes to the search.
 4. Trust: if `dur > 0` and `|lyricDuration - dur| > 3`, set `vox`, `intro`, `outro` to null and `chorus` to `[]`. The video probably has an extra intro, so the times do not match.
 5. Vocal spans: line `i` covers `[t_i, min(t_{i+1}, t_i + 6)]`. An empty line ends a span. Merge spans with a gap < 2.5 s.
 6. Chorus: normalise each line (lower case, no punctuation). A line text that occurs 3 or more times is a chorus line. A run of chorus lines with gaps < 8 s is one chorus. `chorus` holds the start of each run.
-7. Deezer: JSONP `https://api.deezer.com/search?q=artist:"A" track:"S"&limit=3&output=jsonp`. Take the first result with `|duration - dur| ≤ 6` (or the first result if `dur` is 0). Then JSONP `https://api.deezer.com/track/{id}?output=jsonp` for `bpm` and `gain`.
+7. Deezer: JSONP `https://api.deezer.com/search?q=artist:"A" track:"S"&limit=3&output=jsonp`. Take the first result with `|duration - dur| ≤ 6`. If none matches, or `dur` is 0, take the first result. Music videos often run longer than the album track; BPM and gain do not depend on that. Then JSONP `https://api.deezer.com/track/{id}?output=jsonp` for `bpm` and `gain`.
 8. Run LRCLIB and Deezer in parallel. Time-out per request: 8 s.
-9. Cache: `store.get('info', {})` / `store.set('info', …)`, map of video id → Info. Keep the newest 300. A result with no data is kept 7 days, then looked up again. Other results do not expire.
+9. Cache: `store.get('info', {})` / `store.set('info', …)`, map of video id → Info. Keep the newest 300. A result with no data is kept 7 days, then looked up again. Other results do not expire. A result where a request failed or timed out is returned but not cached.
 10. Send only artist, title and length. Send no other data.
 
 ### 5.5 T3 contract: mix planner
@@ -204,6 +204,17 @@ Rules, in order:
 | H1 | Hermes (Linear, `agent:hermes`) | — | Data coverage study of LRCLIB and Deezer | Receipts on the ticket |
 | H2 | Hermes (Linear, `agent:hermes`) | T4 pushed | macOS Chrome and Safari smoke test | Receipts on the ticket |
 | R | Architect | each task | Review, merge, end-to-end check | All checks pass on the branch |
+
+## 6.1 Review decisions (architect, after T1–T3)
+
+| Item | Decision |
+|---|---|
+| T2: Deezer first result when no length match | Accepted. Spec 5.4 rule 7 updated. Known miss: "Happy" first result has `bpm` 0. |
+| T2: failed lookups were cached for 7 days | Fixed. Not cached now. |
+| T3: `drop` repeats when effects are off; `cut` repeats on iPhone | Accepted. Rule order wins over variety. |
+| T3: energy down with a vocal clash gives `slow` or `blend` | Accepted for now. Watch in testing. |
+| T1: `play()` gives no sound while the AudioContext is suspended | Accepted. T4 must call `FX.unlock()` on user gestures. |
+| `FX`, `songInfo`, `planMix` are inside the page's block scope | Tests inject a line into the served copy to reach them. The repo file does not expose them. |
 
 ## 7. Checks
 
