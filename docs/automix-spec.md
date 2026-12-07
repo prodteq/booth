@@ -1,6 +1,6 @@
 # Smart automix: spec, design, tasks
 
-Status: draft 3, 2026-12-07. T1–T4 merged. Owner: architect (Claude Code cloud session).
+Status: draft 4, 2026-12-07. T1–T5 merged. Owner: architect (Claude Code cloud session).
 This file is the contract for every agent on this work. If code and this file disagree, stop and ask the architect.
 
 ## 1. Goal
@@ -133,6 +133,7 @@ Rules:
 5. Vocal spans: line `i` covers `[t_i, min(t_{i+1}, t_i + 6)]`. An empty line ends a span. Merge spans with a gap < 2.5 s.
 6. Chorus: normalise each line (lower case, no punctuation). A line text that occurs 3 or more times is a chorus line. A run of chorus lines with gaps < 8 s is one chorus. `chorus` holds the start of each run.
 7. Deezer: JSONP `https://api.deezer.com/search?q=artist:"A" track:"S"&limit=3&output=jsonp`. Take the first result with `|duration - dur| ≤ 6`. If none matches, or `dur` is 0, take the first result. Music videos often run longer than the album track; BPM and gain do not depend on that. Then JSONP `https://api.deezer.com/track/{id}?output=jsonp` for `bpm` and `gain`.
+7a. (T5) If the quoted search finds nothing, search again with the plain query `A S`. If the Deezer `bpm` is 0 and the track has `preview` (30 s MP3, `Access-Control-Allow-Origin: *`), estimate the BPM from the preview in the browser. `bpmSrc` records `'deezer'`, `'audio'` or `''`. Half or double tempo is possible; the planner's ×0.5/×2 match handles it.
 8. Run LRCLIB and Deezer in parallel. Time-out per request: 8 s.
 9. Cache: `store.get('info', {})` / `store.set('info', …)`, map of video id → Info. Keep the newest 300. A result with no data is kept 7 days, then looked up again. Other results do not expire. A result where a request failed or timed out is returned but not cached.
 10. Send only artist, title and length. Send no other data.
@@ -226,6 +227,7 @@ Rules, in order:
 | Fade-length slider looked active with Smart | Fixed. It is off and shows "Auto". |
 | Song info looked up with no length skipped the timing check | Fixed. Info keeps `dur`, and Booth looks up again when the length is known. |
 | `startFirst` waits forever when a video never plays | Existing defect, not in scope. Reported. |
+| T5 estimator: 14/14 correct on known BPMs (4 at half tempo); 8/8 coverage on songs Deezer had no BPM for | Accepted. "Last Last" gives 117.3; the real tempo is probably about 88 (a 4:3 error). Watch it. |
 
 ## 7. Checks
 
