@@ -705,6 +705,8 @@ const T = {
   cueOut: ['Mix out here', 'Every time this song plays, the mix-out begins at this moment.'],
   cueOutDone: (song, time) => `“${song}” mixes out at ${time} next time.`,
   cueReset: ['Reset', 'Clears both saved points for this song.'],
+  peek: ['Preview', 'Plays this song with the live song at 30%. The room hears it.'], peekStop: 'Stop preview',
+  redo: ['Redo last mix', 'Plays the last mix again from 15 seconds before it. The queue does not change.'],
   cueResetDone: song => `“${song}” plays from the top again.`,
   rowUp: 'Move up', rowNext: 'Play next', rowRemove: 'Remove',
   markStart: 'This song starts here', markOut: 'Mix-out begins here', markAuto: 'Auto-mix begins here',
@@ -797,11 +799,13 @@ function applyTheme(mode) {
 DARK_MQ.addEventListener('change', () => { if (S.set.theme === 'auto') renderTheme(); });
 
 /* ---------- decks + audio ---------- */
-const mk = k => ({k, p: null, ready: false, t: null, st: -1, gain: 0, vol: -1, unmuted: false, loaded: null, ignoreOut: false});
+const mk = k => ({k, p: null, ready: false, t: null, st: -1, gain: 0, vol: -1, unmuted: false, loaded: null, ignoreOut: false, pos: 0});
 const D = {A: mk('A'), B: mk('B')};
 const other = k => k === 'A' ? 'B' : 'A';
-let live = null, mixing = null, dragging = false, duck = 0, duckTarget = 0, stage = false, wake = null, ytOk = false;
+let live = null, mixing = null, peek = null, pin = null, last = null, manualAt = 0, dragging = false, duck = 0, duckTarget = 0, stage = false, wake = null, ytOk = false;
 const nextUp = () => S.queue.find(t => !t.err);
+/* during Redo the waiting deck holds the last mix's song, not the queue head */
+const comingUp = () => pin ? pin.tt : nextUp();
 const standbyKey = () => live ? other(live) : 'A';
 const cueOf = t => (t && S.cues[t.id]) || {};
 const styleNow = () => IOS ? 'cut' : S.set.style;
@@ -834,7 +838,7 @@ function checkVol() {
 }
 
 function cueDeck(k, t) {
-  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0;
+  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0; d.pos = cueOf(t).start || 0;
   if (!d.ready) return;
   refreshVol(d);
   d.loaded = t.id; d.st = -1;
@@ -846,10 +850,39 @@ function startDeck(k) {
   try {
     if (d.loaded === d.t.id && d.st === 0) { d.p.seekTo(cueOf(d.t).start || 0, true); d.p.playVideo(); }
     else if (d.loaded === d.t.id && d.st !== -1) d.p.playVideo();
-    else { d.loaded = d.t.id; d.p.loadVideoById({videoId: d.t.id, startSeconds: cueOf(d.t).start || 0}); }
+    else { d.loaded = d.t.id; d.p.loadVideoById({videoId: d.t.id, startSeconds: d.pos}); }
   } catch {}
 }
 function stopDeck(k) { const d = D[k]; try { d.p.pauseVideo(); d.p.setPlaybackRate(1); } catch {} }
+/* a waiting deck that is not playing shows d.pos: a cued video reports no reliable time */
+const posOf = d => d.k !== live && !isPlaying(d) ? d.pos : safe(() => d.p.getCurrentTime()) || 0;
+function seekDeck(k, s) {
+  const d = D[k];
+  if (k === live || isPlaying(d)) safe(() => d.p.seekTo(s, true));
+  else { d.pos = s; safe(() => d.p.cueVideoById({videoId: d.t.id, startSeconds: s})); } // seekTo would start a cued video
+}
+/* Preview: the waiting deck plays at full volume and the live deck drops to 30% */
+function setPeek(on) {
+  const k = standbyKey(), d = D[k];
+  if (!on) {
+    if (!peek) return;
+    peek = null; d.gain = 0; if (live) D[live].gain = 1; applyVol();
+    safe(() => { d.p.pauseVideo(); d.p.seekTo(d.pos, true); });
+    renderDecks(); return;
+  }
+  if (!live || mixing || IOS || !d.t || !d.ready) return;
+  peek = k; D[live].gain = .3; d.gain = 1; startDeck(k); applyVol(); renderDecks();
+}
+const canRedo = () => !!(last && !mixing && live === last.to && D[last.to].t === last.tt);
+function redoMix() {
+  if (!canRedo()) return;
+  setPeek(false);
+  const r = pin = last, df = D[r.from], at = cueOf(r.ft).out || r.at;
+  stopDeck(r.to); cueDeck(r.to, r.tt);
+  live = r.from; df.t = {...r.ft, re: 1}; df.ignoreOut = false; df.gain = 1; df.loaded = r.ft.id; // re: already in history
+  refreshVol(df); safe(() => df.p.loadVideoById({videoId: r.ft.id, startSeconds: Math.max(0, at - 15)}));
+  setFader(live === 'A' ? 0 : 1); requestWake(); render();
+}
 
 /* automatic picks: when nothing a person added is waiting, add one at the end so the standby deck can cue it */
 const bad = new Set(), passed = new Set();
@@ -888,6 +921,7 @@ function syncStandby() {
   fill();
   if (mixing || dragging) return;
   const k = standbyKey(), d = D[k];
+  if (pin && d.t === pin.tt) { renderDecks(); return; }
   if (live && d.t && (d.st === 1 || d.st === 3)) return; // held mid-fader
   const n = nextUp();
   if (!n) { if (d.t) { d.t = null; d.loaded = null; try { d.p.stopVideo(); } catch {} } }
@@ -924,13 +958,14 @@ function mixNow(key) {
   if (!ytOk) { toast('The YouTube player hasn’t loaded yet.'); return; }
   if (mixing) { land(); return; }
   if (!live) { startFirst(); return; }
-  const from = live, to = other(live), dt = D[to];
+  const from = live, to = other(live), dt = D[to], was = peek;
+  setPeek(false);
   let t = dt.t && !dt.t.err ? dt.t : null;
   if (!t) { t = nextUp(); if (!t) { toast('Queue is empty. Paste a link to add a song.'); return; } cueDeck(to, t); }
   const st = STYLES[key], now = performance.now();
-  mixing = {from, to, t, key, st, dur: lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
+  mixing = {from, to, t, key, st, at: safe(() => D[from].p.getCurrentTime()) || 0, dur: lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
   removeFromQueue(t.u);
-  if (st.kind === 'overlap' && dt.st !== 1 && dt.st !== 3) { dt.gain = 0; startDeck(to); }
+  if (st.kind === 'overlap' && (was || (dt.st !== 1 && dt.st !== 3))) { dt.gain = 0; startDeck(to); } // after Preview, dt.st still says playing
   requestWake(); render();
 }
 function startFirst() {
@@ -980,14 +1015,16 @@ function finish() {
   const df = D[m.from], dt = D[m.to];
   mixing = null; df.gain = 0; dt.gain = 1; applyVol();
   stopDeck(m.from);
-  if (df.t && !df.t.err) pushHistory(df.t);
+  if (df.t && !df.t.err && !df.t.re) pushHistory(df.t);
+  last = df.t && !df.t.err && dt.t ? {from: m.from, to: m.to, ft: df.t, tt: dt.t, at: m.at || 0, key: m.key} : null;
+  pin = null; manualAt = 0;
   df.t = null;
   live = m.to; setFader(live === 'A' ? 0 : 1);
   syncStandby(); render();
 }
 function fail(m, msg) {
   const df = D[m.from], dt = D[m.to];
-  mixing = null;
+  mixing = null; pin = null;
   try { df.p.setPlaybackRate(1); } catch {}
   if (df.t && df.st !== 1 && df.st !== 0) { try { df.p.playVideo(); } catch {} }
   df.gain = 1; dt.gain = 0; applyVol(); stopDeck(m.to);
@@ -998,18 +1035,18 @@ function fail(m, msg) {
 function mixPoint(d) {
   const dur = safe(() => d.p.getDuration()) || 0;
   const st = STYLES[styleNow()];
-  const out = !d.ignoreOut && cueOf(d.t).out;
+  const out = !d.ignoreOut && (cueOf(d.t).out || (pin && d.k === pin.from && pin.at));
   return {dur, at: out || Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
 }
 /* a drag on a progress line: {bar, k, dur, f, id}; Auto-mix waits until it ends */
 let scrub = null;
 function autoCheck() {
   const d = D[live]; if (!d || !d.ready || !d.t) return;
-  if (d.st === 0) { if (nextUp()) mixNow(S.set.auto ? S.set.style : 'cut'); return; }
-  if (!S.set.auto || d.st !== 1 || dragging || scrub) return;
+  if (d.st === 0) { if (comingUp()) mixNow(pin ? pin.key : S.set.auto ? S.set.style : 'cut'); return; }
+  if (!(S.set.auto || pin) || d.st !== 1 || dragging || scrub) return;
   const {dur, at} = mixPoint(d); if (!(dur > 8)) return;
   const cur = safe(() => d.p.getCurrentTime()) || 0;
-  if (cur >= at && nextUp()) mixNow();
+  if (cur >= at && comingUp()) mixNow(pin && pin.key);
 }
 
 /* manual crossfader */
@@ -1018,6 +1055,8 @@ function manual() {
   if (!live) { setFader(0); toast('Press Start first, then ride the fader.'); return; }
   if (IOS) return;
   const to = other(live), dt = D[to], away = awayOf();
+  peek = null; // the fader takes over the volumes
+  if (away > .01 && !manualAt) manualAt = safe(() => D[live].p.getCurrentTime()) || 0;
   if (away > .01 && dt.st !== 1 && dt.st !== 3) {
     if (!dt.t) { const n = nextUp(); if (!n) { setFader(live === 'A' ? 0 : 1); toast('Nothing queued yet.'); return; } cueDeck(to, n); }
     dt.gain = 0; startDeck(to);
@@ -1028,7 +1067,7 @@ function commitManual() {
   const from = live, to = other(live), dt = D[to];
   dragging = false;
   if (dt.t) removeFromQueue(dt.t.u);
-  mixing = {from, to, t: dt.t, key: 'cut', st: STYLES.cut, phase: 'run'};
+  mixing = {from, to, t: dt.t, key: 'cut', st: STYLES.cut, phase: 'run', at: manualAt};
   finish();
 }
 function settle() {
@@ -1037,8 +1076,8 @@ function settle() {
   if (IOS) { if (away > .5) mixNow('cut'); else setFader(live === 'A' ? 0 : 1); return; }
   if (away < .02) {
     D[live].gain = 1; dt.gain = 0; applyVol();
-    if (dt.t && (dt.st === 1 || dt.st === 3)) { try { dt.p.pauseVideo(); dt.p.seekTo(cueOf(dt.t).start || 0, true); } catch {} }
-    setFader(live === 'A' ? 0 : 1); syncStandby();
+    if (dt.t && (dt.st === 1 || dt.st === 3)) { try { dt.p.pauseVideo(); dt.p.seekTo(dt.pos, true); } catch {} }
+    manualAt = 0; setFader(live === 'A' ? 0 : 1); syncStandby();
   } else if (away >= .995 && dt.st === 1) commitManual();
 }
 
@@ -2109,14 +2148,19 @@ function renderDecks() {
     th.firstElementChild.hidden = live === k;
     $('#title' + k).textContent = t ? (nm.song || 'Loading title…') : (sb ? 'The next song waits here' : 'Nothing loaded');
     $('#artist' + k).textContent = t ? nm.artist : (sb ? 'Add something to the queue' : '');
-    $('#pill' + k).textContent = !t ? 'Empty' : mixing && mixing.to === k ? 'Coming in' : mixing && mixing.from === k ? 'Going out' : live === k ? ({0: 'Ended', 2: 'Paused', 3: 'Loading'}[d.st] || 'Live') : 'Next';
+    $('#pill' + k).textContent = !t ? 'Empty' : mixing && mixing.to === k ? 'Coming in' : mixing && mixing.from === k ? 'Going out' : live === k ? ({0: 'Ended', 2: 'Paused', 3: 'Loading'}[d.st] || 'Live') : peek === k ? 'Preview' : 'Next';
     const b = [];
     if (t && live === k && !inMix) {
       b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="pp">${d.st === 1 || d.st === 3 ? 'Pause' : 'Play'}</button>`);
       b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="in" title="${esc(T.cueStart[1])}">${esc(T.cueStart[0])}</button>`);
       b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="out" title="${esc(T.cueOut[1])}">${esc(T.cueOut[0])}</button>`);
       if (cueOf(t).start || cueOf(t).out) b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="rc" title="${esc(T.cueReset[1])}">${esc(T.cueReset[0])}</button>`);
+      if (canRedo()) b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="redo" title="${esc(T.redo[1])}">${esc(T.redo[0])}</button>`);
     } else if (t && !inMix && live !== k) {
+      if (live && !IOS) b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="pv" title="${esc(T.peek[1])}">${esc(peek === k ? T.peekStop : T.peek[0])}</button>`);
+      b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="in" title="${esc(T.cueStart[1])}">${esc(T.cueStart[0])}</button>`);
+      b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="out" title="${esc(T.cueOut[1])}">${esc(T.cueOut[0])}</button>`);
+      if (cueOf(t).start || cueOf(t).out) b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="rc" title="${esc(T.cueReset[1])}">${esc(T.cueReset[0])}</button>`);
       b.push(`<button class="btn sm" type="button" data-d="${k}" data-a="skip">Skip this one</button>`);
       if (cueOf(t).start) b.push(`<span class="sub" style="align-self:center">Starts at ${fmt(cueOf(t).start)}</span>`);
     }
@@ -2166,7 +2210,7 @@ function statusText() {
   if (!ytOk) return 'Loading the YouTube player…';
   if (!live) return nextUp() ? 'Ready. Press Start to drop the first song.' : 'Paste a link to queue your first song.';
   if (mixing) { const n = short(mixing.t); return mixing.phase === 'wait' ? `Cueing “${n}”…` : mixing.phase === 'land' ? `Dropping “${n}”…` : `${mixing.st.name} into “${n}”…`; }
-  const d = D[live], n = nextUp();
+  const d = D[live], n = comingUp();
   const why = S.set.fill === 'off' ? 'off' : 'none';
   if (!n) return d.st === 0 ? T.ranOut[why] : T.lastSong[why];
   return T.upNext(short(n), n.auto);
@@ -2174,7 +2218,7 @@ function statusText() {
 /* the small line on the Mix button: what a press does, or when Auto-mix will do it */
 function mixSubText() {
   const d = live && D[live];
-  if (d && !mixing && S.set.auto && d.st === 1 && nextUp()) {
+  if (d && !mixing && (S.set.auto || pin) && d.st === 1 && comingUp()) {
     const {dur, at} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
     if (dur > 8) return T.mixSub.auto(fmt(at - cur));
   }
@@ -2201,10 +2245,10 @@ function setNow(t) {
   nowU = u;
 }
 const takeover = () => S.set.view === 'takeover';
-/* pause and scrub work on the live song only, and never during a mix */
+/* pause works on the live song only; scrub works on the live and the waiting deck; neither works during a mix */
 const isPlaying = d => d.st === 1 || d.st === 3;
 const canPlayPause = () => !!(live && D[live].t && D[live].ready && !mixing);
-const canScrub = k => !!(k && live === k && D[k].t && D[k].ready && !mixing);
+const canScrub = k => !!(k && (live === k || standbyKey() === k) && D[k].t && D[k].ready && !mixing);
 function togglePlay() {
   if (!canPlayPause()) return;
   const d = D[live];
@@ -2216,10 +2260,10 @@ function paint() {
   for (const k of ['A', 'B']) {
     const d = D[k], c = cueOf(d.t);
     const dur = d.ready && d.t ? (safe(() => d.p.getDuration()) || 0) : 0;
-    let cur = d.ready && d.t ? (safe(() => d.p.getCurrentTime()) || 0) : 0;
+    let cur = d.ready && d.t ? posOf(d) : 0;
     if (scrub && scrub.k === k && dur) cur = scrub.f * dur; // show where the drag lands, not where the song is
     const v = P[k] = {dur, cur, out: !!c.out && !d.ignoreOut, sp: dur && c.start ? c.start / dur : 0,
-      ap: dur > 8 && live === k && !mixing && S.set.auto && nextUp() ? mixPoint(d).at / dur : 0};
+      ap: dur > 8 && live === k && !mixing && (S.set.auto || pin) && comingUp() ? mixPoint(d).at / dur : 0};
     $('#cur' + k).textContent = fmt(cur);
     $('#rem' + k).textContent = '-' + fmt(dur - cur);
     const bar = $('#bar' + k); marks(bar, v);
@@ -2235,11 +2279,11 @@ function paint() {
   $('#skipNext').hidden = !live || !!mixing || !nextUp();
   $('#paused').hidden = !(live && D[live].t && D[live].st === 2 && !mixing);
   /* the host view and Big screen show one screen: the live deck, or deck A before the first song */
-  const hk = live || 'A', ht = D[hk].t, hv = P[hk], n = mixing ? mixing.t : nextUp();
+  const hk = live || 'A', ht = D[hk].t, hv = P[hk], n = mixing ? mixing.t : comingUp();
   if (!takeover()) {
     setNow(ht); txt($('#nowCur'), fmt(hv.cur)); txt($('#nowRem'), '-' + fmt(hv.dur - hv.cur));
     const nl = $('#nowLine'); marks(nl, hv);
-    nl.classList.toggle('can', canScrub(hk));
+    nl.classList.toggle('can', canScrub(live));
     nl.setAttribute('aria-valuenow', hv.dur ? Math.round(hv.cur / hv.dur * 100) : 0);
     nl.setAttribute('aria-valuetext', hv.dur ? `${fmt(hv.cur)} of ${fmt(hv.dur)}` : 'Nothing playing');
   }
@@ -2388,7 +2432,7 @@ function scrubMove(e) {
 function scrubEnd(e, seek) {
   if (!scrub || e.pointerId !== scrub.id) return;
   const {bar, k, dur, f} = scrub; scrub = null; bar.classList.remove('scrubbing');
-  if (seek && canScrub(k)) safe(() => D[k].p.seekTo(f * dur, true));
+  if (seek && canScrub(k)) seekDeck(k, f * dur);
   paint();
 }
 $('#decks').addEventListener('pointerdown', e => {
@@ -2407,12 +2451,14 @@ $('#decks').addEventListener('pointercancel', e => scrubEnd(e, false));
 $('#decks').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   const k = b.dataset.d, d = D[k], t = d && d.t; if (!t) return;
-  const cur = safe(() => d.p.getCurrentTime()) || 0;
+  const cur = posOf(d);
   if (b.dataset.a === 'pp') togglePlay();
-  else if (b.dataset.a === 'in') { S.cues[t.id] = {...cueOf(t), start: Math.round(cur * 10) / 10}; save(); toast(T.cueStartDone(short(t), fmt(cur))); renderDecks(); renderQueue(); }
-  else if (b.dataset.a === 'out') { S.cues[t.id] = {...cueOf(t), out: Math.round(cur * 10) / 10}; d.ignoreOut = true; save(); toast(T.cueOutDone(short(t), fmt(cur))); renderDecks(); }
-  else if (b.dataset.a === 'rc') { delete S.cues[t.id]; d.ignoreOut = false; save(); toast(T.cueResetDone(short(t))); renderDecks(); renderQueue(); }
-  else if (b.dataset.a === 'skip') { d.t = null; d.loaded = null; dropFromQueue(t.u); }
+  else if (b.dataset.a === 'pv') setPeek(!peek);
+  else if (b.dataset.a === 'redo') redoMix();
+  else if (b.dataset.a === 'in') { S.cues[t.id] = {...cueOf(t), start: Math.round(cur * 10) / 10}; d.pos = cur; save(); toast(T.cueStartDone(short(t), fmt(cur))); renderDecks(); renderQueue(); }
+  else if (b.dataset.a === 'out') { S.cues[t.id] = {...cueOf(t), out: Math.round(cur * 10) / 10}; d.ignoreOut = k === live; save(); toast(T.cueOutDone(short(t), fmt(cur))); renderDecks(); }
+  else if (b.dataset.a === 'rc') { delete S.cues[t.id]; d.ignoreOut = false; if (k !== live && !isPlaying(d)) seekDeck(k, 0); save(); toast(T.cueResetDone(short(t))); renderDecks(); renderQueue(); }
+  else if (b.dataset.a === 'skip') { setPeek(false); d.t = null; d.loaded = null; if (pin && t === pin.tt) { pin = null; syncStandby(); } else dropFromQueue(t.u); }
 });
 $('#decks').addEventListener('keydown', e => {
   const bar = scrubBar(e.target); if (!bar) return;
@@ -2420,8 +2466,8 @@ $('#decks').addEventListener('keydown', e => {
   const k = scrubKey(bar), d = D[k];
   if (!canScrub(k) || scrub) return;
   e.preventDefault();
-  const dur = safe(() => d.p.getDuration()) || 0, cur = safe(() => d.p.getCurrentTime()) || 0;
-  if (dur) safe(() => d.p.seekTo(Math.max(0, Math.min(dur - 1, cur + step)), true));
+  const dur = safe(() => d.p.getDuration()) || 0, cur = posOf(d);
+  if (dur) seekDeck(k, Math.max(0, Math.min(dur - 1, cur + step)));
 });
 
 const qlist = $('#qlist');
