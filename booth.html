@@ -1404,19 +1404,53 @@ async function lrcFind(a, s, dur) {
   return (Array.isArray(l) ? l : []).find(x => x && x.syncedLyrics && (!dur || Math.abs(x.duration - dur) <= 3)) || null;
 }
 async function dzFind(a, s, dur) {
-  const q = `artist:"${a.replace(/"/g, '')}" track:"${s.replace(/"/g, '')}"`;
-  const r = await jsonp('https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=3&output=jsonp', 8000);
+  const q = `artist:"${a.replace(/"/g, '')}" track:"${s.replace(/"/g, '')}"`, find = q => jsonp('https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=3&output=jsonp', 8000);
+  let r = await find(q);
+  /* the quoted search misses many songs (most Desi songs, "Dynamite"); a plain search finds them */
+  if (!(r && Array.isArray(r.data) && r.data.length)) r = await find(a + ' ' + s);
   /* a music video often runs longer than the track; bpm and gain do not depend on that */
   const l = r && Array.isArray(r.data) ? r.data : [], h = l.find(x => !dur || Math.abs(x.duration - dur) <= 6) || l[0];
   return h ? jsonp(`https://api.deezer.com/track/${+h.id}?output=jsonp`, 8000) : null;
 }
+/* tempo of a 30 s preview: onset strength (full band + bass) → autocorrelation over 4 beats, 70–180 BPM, mild pull to 120 */
+async function bpmOf(url) {
+  const c = new AbortController(), tm = setTimeout(() => c.abort(), 8000);
+  let b;
+  try { b = await (await fetch(url, {referrerPolicy: 'no-referrer', credentials: 'omit', signal: c.signal})).arrayBuffer(); } finally { clearTimeout(tm); }
+  const sr = 22050, hop = 110, x = (await new OfflineAudioContext(1, sr, sr).decodeAudioData(b)).getChannelData(0);
+  const n = Math.floor(x.length / hop) - 3, o = new Float32Array(n), lo = new Float32Array(x.length), k = 1 - Math.exp(-2 * Math.PI * 150 / sr);
+  for (let i = 1, y = 0; i < x.length; i++) lo[i] = y += k * (x[i] - y);
+  for (const v of [x, lo]) for (let i = 0, q = 0; i < n; i++) {
+    let s = 0;
+    for (let j = i * hop; j < (i + 4) * hop; j++) s += v[j] * v[j];
+    const e = Math.log(1e-6 + s);
+    if (i) o[i] += Math.max(0, e - q);
+    q = e;
+  }
+  /* remove the local mean (±0.2 s) so slow swells do not look like a beat */
+  const p = new Float64Array(n + 1), d = new Float32Array(n);
+  for (let i = 0; i < n; i++) p[i + 1] = p[i] + o[i];
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - 40), z = Math.min(n, i + 41); d[i] = o[i] - (p[z] - p[a]) / (z - a); }
+  const fr = sr / hop, m = Math.ceil(fr * 240 / 70) + 2, ac = new Float64Array(m);
+  for (let l = 0; l < m; l++) { let s = 0; for (let i = l; i < n; i++) s += d[i] * d[i - l]; ac[l] = s / (n - l); }
+  const at = l => { const i = l | 0; return ac[i] + (l - i) * (ac[i + 1] - ac[i]); };
+  let best = 0, bv = -Infinity;
+  for (let t = 70; t <= 180; t += 0.05) {
+    const L = fr * 60 / t, s = (at(L) + at(2 * L) + at(3 * L) + at(4 * L)) * Math.exp(-0.5 * Math.log2(t / 120) ** 2);
+    if (s > bv) bv = s, best = t;
+  }
+  /* noise scores about 0.02, songs 0.04 and up */
+  return bv / ac[0] / 4 > 0.03 ? +best.toFixed(2) : 0;
+}
+/* Deezer bpm is 0 for most songs: estimate it from the preview in Deezer's own answer */
+const dzTempo = async z => z && !(z.bpm > 0) && z.preview ? {...z, bpm: await bpmOf(z.preview), bs: 'audio'} : z && {...z, bs: 'deezer'};
 const infoData = i => i.bpm > 0 || i.gain != null || !!i.vox;
 async function infoLook(t, dur) {
   const {artist: a, song: s} = names(t);
   if (!a || !s) return null;
   let bad = false;
-  const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => (bad = true, null)), dzFind(a, s, dur).catch(() => (bad = true, null))]);
-  const i = {v: 1, at: Date.now(), dur, bpm: z && z.bpm > 0 ? z.bpm : 0, gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
+  const [l, z] = await Promise.all([lrcFind(a, s, dur).catch(() => (bad = true, null)), dzFind(a, s, dur).then(dzTempo).catch(() => (bad = true, null))]);
+  const i = {v: 1, at: Date.now(), dur, bpm: z && z.bpm > 0 ? z.bpm : 0, bpmSrc: z && z.bpm > 0 ? z.bs : '', gain: z && typeof z.gain === 'number' ? z.gain : null, ...lyricInfo(l, dur)};
   /* a timeout or offline moment is not an answer: look again next time */
   if (bad) return i;
   INFO[t.id] = i;
