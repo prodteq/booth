@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Booth architecture</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f2f5f4;
+  --panel: #fff;
+  --ink: #182927;
+  --muted: #485b57;
+  --line: #aebfba;
+  --accent: #156251;
+  --tint: #e2f1eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14201e;
+    --panel: #1c2c29;
+    --ink: #eaf4f0;
+    --muted: #b5cac3;
+    --line: #607d75;
+    --accent: #91ddc3;
+    --tint: #233d35;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
+main { width: min(72rem, 100% - 2rem); margin: 2rem auto 4rem; }
+h1, h2, h3, p, figure { margin: 0; }
+h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.1; letter-spacing: -.045em; margin: .5rem 0; }
+h2 { font-size: 1.4rem; margin-bottom: .75rem; }
+h3 { font-size: 1rem; }
+section, figure { margin-top: 1.75rem; }
+.date, .muted, figcaption { color: var(--muted); }
+.date, .edge, figcaption { font-size: .875rem; }
+.node, .card, .services { border: 1px solid var(--line); border-radius: .85rem; background: var(--panel); }
+.node, .card { padding: 1rem; }
+.node p, .card p { margin-top: .35rem; }
+.host { background: var(--tint); border-color: var(--accent); }
+.origin, .local { text-align: center; }
+.origin { max-width: 34rem; margin: auto; }
+.grid { display: grid; grid-template-columns: 1fr auto 1.2fr auto 1fr; align-items: center; gap: .5rem; }
+.guest, .decks { display: grid; gap: .5rem; }
+.decks { grid-template-columns: repeat(2, 1fr); margin: .75rem 0; }
+.decks div { background: var(--panel); padding: .6rem; text-align: center; border: 1px solid var(--line); border-radius: .5rem; }
+.edge { display: grid; justify-items: center; gap: .15rem; padding: .25rem; color: var(--accent); text-align: center; }
+.edge svg { width: 2.25rem; height: 1.25rem; display: block; fill: none; stroke: currentColor; stroke-width: 2; }
+.down svg { transform: rotate(90deg); }
+figcaption { margin-top: .65rem; }
+.details { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
+dl { margin: .6rem 0 0; }
+dt { font-weight: 650; margin-top: .55rem; }
+dd { margin: 0; }
+code, td { overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .925rem; }
+th, td { padding: .65rem; text-align: left; vertical-align: top; }
+th { color: var(--accent); }
+td { border-top: 1px solid var(--line); }
+th:first-child { width: 29%; }
+th:last-child { width: 25%; }
+@media (max-width: 49rem) {
+  .grid, .details { grid-template-columns: minmax(0, 1fr); }
+  .grid .edge svg { transform: rotate(90deg); }
+  th, td { padding: .5rem .35rem; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p class="date">True as of December 13, 2026</p>
+  <h1>Booth architecture</h1>
+  <p class="muted">One page for the DJ and the guests. The browser runs the app.</p>
+</header>
+
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="one" viewBox="0 0 36 20"><path d="M3 10h29m-7-7 7 7-7 7"/></symbol>
+  <symbol id="two" viewBox="0 0 36 20"><path d="M4 10h28M11 3l-7 7 7 7M25 3l7 7-7 7"/></symbol>
+</svg>
+
+<figure aria-labelledby="flow">
+  <h2 id="flow">How Booth connects</h2>
+  <div class="node origin">
+    <h3>GitHub Pages · vibemydj.com</h3>
+    <p><code>prodteq/booth</code> serves static files from <code>main</code>. The GitHub Pages project URL redirects to the custom domain.</p>
+    <p><code>index.html</code> opens <code>booth.html</code>. Booth runs without a build or an app server.</p>
+  </div>
+  <div class="edge down"><svg aria-hidden="true"><use href="#one"/></svg><span>Same page for host and guests</span></div>
+  <div class="grid">
+    <div class="guest">
+      <div class="node"><h3>Guest phones</h3><p>Scan the QR code. Send song requests and see the queue.</p></div>
+      <div class="edge down"><svg aria-hidden="true"><use href="#two"/></svg><span>Encrypted</span></div>
+      <div class="node"><h3>ntfy relay</h3><p><code>ntfy.sh</code> by default. The host can set a custom relay.</p></div>
+    </div>
+    <div class="edge"><svg aria-hidden="true"><use href="#two"/></svg><span>Encrypted</span></div>
+    <div class="node host">
+      <h3>Host screen</h3>
+      <p>Chrome or Edge on a laptop.</p>
+      <div class="decks"><div>Deck A</div><div>Deck B</div></div>
+      <p>Two YouTube IFrame players handle playback. Booth sets each player’s volume to crossfade and offers six transitions.</p>
+      <p>The host selects Invite and opens a room. Booth draws the QR code in the page.</p>
+    </div>
+    <div class="edge"><svg aria-hidden="true"><use href="#two"/></svg><span>Web requests</span></div>
+    <div class="node">
+      <h3>Playback and lookups</h3>
+      <p>YouTube supplies the players and thumbnails: <code>www.youtube.com</code>, <code>i.ytimg.com</code>.</p>
+      <p>Lookups need no sign-in: <code>suggestqueries.google.com</code>, oEmbed from YouTube and Spotify, <code>noembed.com</code>, <code>itunes.apple.com</code>.</p>
+      <p>Optional Google: Google Sign-In with an OAuth Client ID gives an access token, or a YouTube Data API key. Both reach <code>www.googleapis.com/youtube/v3</code>.</p>
+    </div>
+  </div>
+  <div class="edge down"><svg aria-hidden="true"><use href="#two"/></svg><span>Read and write on each device</span></div>
+  <div class="node local"><h3>Stored in this browser</h3><p>Host settings and music data stay on the host device. Each guest phone keeps its own guest data.</p></div>
+  <figcaption>One arrowhead shows delivery. Two arrowheads show an exchange. “Encrypted” marks the room messages that pass through ntfy.</figcaption>
+</figure>
+
+<section class="details" aria-label="Room messages and Google access">
+  <article class="card">
+    <h3>Room messages</h3>
+    <p>Booth creates an ECDSA P-256 signing key pair. A SHA-256 hash of its public key gives the room code.</p>
+    <p>The guest link adds <code>#p=&lt;room&gt;</code> and, for a custom relay, <code>&amp;r=&lt;relay&gt;</code>. The browser omits the fragment from HTTP requests.</p>
+    <p>Booth uses SHA-256 to derive the encryption key and two topic names from the room code. AES-GCM encrypts requests and host state.</p>
+    <p>The host signs its state. Guests check that the public key matches the room code and verify the signature.</p>
+    <p>Both sides publish with <code>POST /&lt;topic&gt;</code> and listen with server-sent events at <code>GET /&lt;topic&gt;/sse</code>. The relay sees ciphertext, topic names, timing, sizes and IP addresses.</p>
+  </article>
+  <article class="card">
+    <h3>Google access</h3>
+    <p>The host can supply a Google OAuth Client ID to get an access token. Booth sends the token in an Authorization header.</p>
+    <p>Booth requests <code>youtube.readonly</code> to search and read playlists, including Liked Music. Saving Played as a playlist requests <code>youtube</code>.</p>
+    <p>Without an active token, Booth can send the host’s YouTube Data API key in the <code>key=</code> parameter for public searches.</p>
+    <p>Guest lookups use the host browser. The limits include 30 API lookups a day and three uncached lookup attempts per guest during the host session.</p>
+    <p>Guests never receive the API key or the token. Only the host browser uses them.</p>
+  </article>
+</section>
+
+<section class="card" aria-labelledby="storage">
+  <h2 id="storage">Browser storage</h2>
+  <dl>
+    <dt>Local storage</dt>
+    <dd><code>booth.settings</code> keeps the YouTube API key, OAuth Client ID, mix settings and other preferences. <code>booth.theme</code> keeps the theme.</dd>
+    <dd><code>booth.queue</code>, <code>booth.history</code>, <code>booth.playlists</code> and <code>booth.cues</code> keep music data.</dd>
+    <dd><code>booth.party</code> keeps the room code and the host’s private signing key in JWK format.</dd>
+    <dd><code>booth.guest</code> keeps the guest name, ID and requests on the guest device.</dd>
+    <dd><code>booth.lookups</code> keeps the daily lookup count. <code>booth.iosSeen</code> records when the user dismisses the iOS notice.</dd>
+    <dt>Session storage</dt>
+    <dd><code>booth.gauth</code> holds the Google access token and account details for the tab session.</dd>
+  </dl>
+</section>
+
+<section aria-labelledby="services">
+  <h2 id="services">Outside services</h2>
+  <div class="services">
+    <table>
+      <thead><tr><th scope="col">Host</th><th scope="col">Data exchanged</th><th scope="col">When</th></tr></thead>
+      <tbody>
+        <tr><td>vibemydj.com<br>prodteq.github.io</td><td>GitHub Pages serves Booth. The project URL redirects to the custom domain.</td><td>Open Booth or an invite.</td></tr>
+        <tr><td>www.youtube.com</td><td><code>/iframe_api</code> loads the player API. The players stream videos. <code>/oembed</code> returns YouTube link titles.</td><td>Set up decks, play videos or look up a YouTube link.</td></tr>
+        <tr><td>i.ytimg.com</td><td>YouTube video IDs select thumbnails.</td><td>Show song artwork.</td></tr>
+        <tr><td>ntfy.sh or custom relay</td><td>HTTPS carries encrypted guest requests and signed, encrypted host state on separate topics.</td><td>While a room is open.</td></tr>
+        <tr><td>suggestqueries.google.com</td><td>Typed text goes to YouTube suggestions. The reply loads as a script (JSONP).</td><td>Type a search.</td></tr>
+        <tr><td>open.spotify.com</td><td><code>/oembed</code> returns metadata for a Spotify track link.</td><td>Look up a Spotify link.</td></tr>
+        <tr><td>noembed.com</td><td>This third party returns metadata for a YouTube or Spotify link.</td><td>The first oEmbed lookup has no usable result.</td></tr>
+        <tr><td>itunes.apple.com</td><td><code>/lookup</code> takes a track ID and country. The reply loads as a script (JSONP).</td><td>Look up an Apple Music link.</td></tr>
+        <tr><td>accounts.google.com</td><td><code>/gsi/client</code> loads Google Sign-In. Google uses the OAuth Client ID and scopes to issue a token.</td><td>Connect Google or grant playlist write access.</td></tr>
+        <tr><td>www.googleapis.com</td><td><code>/youtube/v3</code> accepts an API key or token. The API handles searches, playlist reads and authorized playlist writes.</td><td>Search, open a YouTube library or save Played.</td></tr>
+        <tr><td>fonts.googleapis.com<br>fonts.gstatic.com</td><td>Google Fonts serves the font stylesheet and font files.</td><td>Load the Booth interface.</td></tr>
+        <tr><td>YouTube account image host</td><td>Booth loads the thumbnail URL supplied by the channel API.</td><td>Show the signed-in account.</td></tr>
+        <tr><td>music.youtube.com</td><td>Optional links open YouTube Music, a search or a saved playlist.</td><td>Follow a YouTube Music link.</td></tr>
+        <tr><td>console.cloud.google.com</td><td>Setup links open Google Cloud pages for credentials and API settings.</td><td>Follow a setup link in Settings.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+</main>
+</body>
+</html>
