@@ -8,7 +8,7 @@ enabled = false
 
 # YT_KEY is a secret: add it in Cloudflare, never in this file
 [vars]
-BOOTH_ORIGINS = "https://siddharthachaturvedi.github.io"
+BOOTH_ORIGINS = "https://vibemydj.com,https://www.vibemydj.com,https://siddharthachaturvedi.github.io"
 SEARCHES_A_DAY = "95"
 SEARCHES_A_HOME = "40"
 

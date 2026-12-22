@@ -1569,7 +1569,7 @@ async function api(path, params = {}, body = null) {
   return j;
 }
 /* Booth's own search server (search/) holds one YouTube key for everybody. While this is empty, search needs a key or a sign-in */
-const FINDER = '';
+const FINDER = 'https://booth-search.prodteq.workers.dev';
 const canSearch = () => hasYtApi() || !!FINDER;
 const FOUND = {some: 'New searches are used up for today. These are songs Booth already knows.', none: 'New searches are used up for today. Paste a YouTube link instead.', down: 'Song search isn’t answering right now. Try again, or paste a link.'};
 async function finder(q, now) {
