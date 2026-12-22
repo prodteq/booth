@@ -1,0 +1,21 @@
+name = "booth-search"
+main = "worker.mjs"
+compatibility_date = "2026-03-01"
+
+# no logs: they would keep what people type
+[observability]
+enabled = false
+
+# YT_KEY is a secret: add it in Cloudflare, never in this file
+[vars]
+BOOTH_ORIGINS = "https://siddharthachaturvedi.github.io"
+SEARCHES_A_DAY = "95"
+SEARCHES_A_HOME = "60"
+
+[[durable_objects.bindings]]
+name = "FINDER"
+class_name = "Finder"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Finder"]
