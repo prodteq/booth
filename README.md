@@ -23,6 +23,25 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000/booth.html in Chrome. Opening the file directly from disk won't play YouTube.
 
+## Search server
+
+`search/` is a small Cloudflare Worker. It holds one YouTube key, so hosts and guests can search by name with nothing to set up. It fits Cloudflare's free plan.
+
+1. In [Google Cloud](https://console.cloud.google.com), make a project, enable **YouTube Data API v3** and create an API key. Restrict the key to that API. Do not restrict it to websites: the server uses it.
+2. In `search/wrangler.toml`, set `BOOTH_ORIGINS` to the address of your Booth page.
+3. From `search/`, run `npx wrangler deploy`, then `npx wrangler secret put YT_KEY`.
+4. In `booth.html`, set `FINDER` to the address of the Worker.
+
+YouTube gives a project 100 searches a day. The server asks each question once, keeps the answer for four weeks and lists known songs while people type. When the searches are used up, known songs still come up and YouTube links still work. `npm test` runs the server on your computer with a stand-in for YouTube.
+
+## Privacy
+
+- Booth uses YouTube API Services. [YouTube's terms](https://www.youtube.com/t/terms) and [Google's privacy policy](https://policies.google.com/privacy) apply.
+- What you type in the search field goes to YouTube for suggestions, and to Booth's search server if there is one. The server also uses your country, to show what is popular there.
+- The search server keeps the words and the songs it found for up to 29 days after it last asked YouTube. It does not keep who asked. To share the day's searches fairly, it counts them per network under a code that it deletes after about two days.
+- When you paste a link, Booth asks Spotify, Apple, YouTube or noembed.com for the song's name.
+- Names, songs and votes go from the guest's phone to the host's browser, which shows them to the party. PeerJS's public server introduces the two, or the `ntfy` server that the host sets.
+
 ## Limits
 
 - iPhone Safari blocks web volume control, so phone hosts fall back to clean cuts. Use a laptop or Android as the host.
