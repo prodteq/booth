@@ -522,6 +522,12 @@ body.guest .list .row .acts{opacity:1}
 .crates{list-style:none;margin:var(--s3) 0 0;padding:0}
 .crates li{display:flex;align-items:center;gap:var(--s3);min-height:44px;font-size:var(--t-s)}
 .crates span{flex:1}
+.guests{list-style:none;margin:var(--s2) -4px 0;padding:0 4px;max-height:280px;overflow:auto}
+.guests li{display:flex;align-items:center;gap:var(--s3);min-height:52px;font-size:var(--t-s)}
+.guests i{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px light-dark(#00000026,#ffffff26)}
+.guests span{flex:1;min-width:0}
+.guests b,.guests small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.guests small{font-size:var(--t-xs);color:var(--mute)}
 body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),body.guest .stagebar,body.guest .stagectl{display:none}
 
 @media (max-width:1240px) and (min-width:641px){
@@ -766,13 +772,20 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
         <label class="sw" style="margin-top:var(--s5)"><input type="checkbox" id="invCrowd"><span class="knob"></span><span><b>Votes and reactions</b><small>Guests move songs up and send reactions to the TV. The next song stays put</small></span></label>
         <div class="set" style="margin-top:var(--s5)"><label for="invLimit">Songs each guest can have waiting</label><select id="invLimit"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
       </section>
+      <section id="invGuests" hidden>
+        <h3>At the party</h3>
+        <p class="sub">Removing someone also gives the party a new code. The others stay.</p>
+        <ul class="guests" id="invGuestList"></ul>
+      </section>
       <section id="invCrates" hidden>
         <h3>Shared playlists</h3>
         <p class="sub">Booth takes one song from each in turn when the queue runs out.</p>
         <ul class="crates" id="invCrateList"></ul>
       </section>
       <section>
-        <button class="btn" type="button" id="invClose">Close the party</button>
+        <button class="btn" type="button" id="invCode">Change the code</button>
+        <p class="sub">For a link that got out. The phones at the party move to the new code by themselves. Everyone else has to scan it.</p>
+        <button class="btn" type="button" id="invClose" style="margin-top:var(--s5)">Close the party</button>
         <p class="sub">Guests can’t add songs any more and this code stops working. Their songs already in the queue stay.</p>
       </section>
     </div>
@@ -2155,8 +2168,10 @@ const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(tru
 }));
 const unclaim = () => { aside = true; if (claim.free) claim.free(); claim.p = claim.free = null; };
 const relayBase = () => relayOk(S.set.relay);
-let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '';
-const seenMsg = new Set(), rate = new Map();
+let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '', partySid = 0, turning = null, folkSig = '';
+const seenMsg = new Set(), rate = new Map(), folk = new Map(), kicked = new Set(), moving = new Set(), olds = []; // folk: everyone who joined, in the order they came, with their names. moving: on the way to a new code. olds: earlier codes of this party
+const here = () => { const near = new Set(openPeers().map(x => x.key)); return [...folk.keys()].filter(g => near.has(g) || moving.has(g)); };
+const sameParty = (p, g) => !!(P && P.sid === p.sid && !kicked.has(g));
 async function openParty() {
   if (!CRYPTO) { toast('Guests need Booth on a secure address: https, or localhost for a test.'); return; }
   if (!await claim()) { toast('Another Booth tab is running a party. Use that tab.'); return; }
@@ -2176,21 +2191,82 @@ async function connectParty() {
   try {
     const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
     const ch = await channel(party.room), tok = b32(await sha('booth/t/' + party.jwk.d)).slice(0, 16); if (!party.room) { unclaim(); return; } // closed while waiting
-    P = {ch, priv, pub: party.pub, relay: relayBase() ? Relay(relayBase()) : Meet()};
-    relaySt = 'wait'; renderInvite(); const p = P;
-    P.sub = P.relay.meet ? P.relay.join(P.ch.tq, tok, m => onMeet(p, m), setRelay) : P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
+    answerAt({ch, priv, pub: party.pub, base: relayBase(), sid: ++partySid}, tok, party.last || party.at); renderInvite();
     lastPub = ''; publishSoon(500);
   } catch { party.room = ''; saveParty(); P = null; unclaim(); renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
 }
+function answerAt(p, tok, since) {
+  const st = x => { if (P === p) setRelay(x); }; P = p; relaySt = 'wait'; p.relay = p.base ? Relay(p.base) : Meet();
+  p.sub = p.relay.meet ? p.relay.join(p.ch.tq, tok, m => onMeet(p, m), st) : p.relay.sub(p.ch.tq, since, (...m) => onGuest(p, ...m), st);
+}
 async function closeParty() {
   const p = P, old = [...peers.values()], bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq}); P = null;
+  for (const x of olds.splice(0)) x.sub.close();
   clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0; direct(bye); peers.clear();
   Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: []}); saveParty();
-  for (const x of [seenMsg, rate, lookupBy, crateBy, far]) x.clear();
+  for (const x of [seenMsg, rate, lookupBy, crateBy, far, folk, kicked, moving, inflightReq]) x.clear();
   lastPub = lastDir = ''; unclaim(); setRelay('off');
   if (!p) return;
   p.sub.close(); setTimeout(() => { for (const x of old) safe(() => x.pc.close()); }, 1500);
   if (!p.relay.meet) await signed(p, bye).then(m => p.relay.pub(p.ch.ts, m)).catch(() => {});
+}
+/* a new code for a party that goes on. Each phone hears it over its own line, reloads and is the same guest as before.
+   A phone that sleeps now still knocks at the old code later, and hears it then */
+function changeCode() {
+  return turning = turning || (async () => {
+    const was = P, kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const room = b32(await sha(pub)).slice(0, 24), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey), ch = await channel(room), tok = b32(await sha('booth/t/' + jwk.d)).slice(0, 16);
+    if (!was || P !== was) return;
+    Object.assign(party, {room, jwk, pub: b64(pub), last: ''}); saveParty(); // first, so a reload in the middle lands on the new code
+    for (const x of peers.values()) if (!x.dc) setTimeout(() => safe(() => x.pc.close()), 15000); // these are still on their way in, and hear it in acceptPeer
+    openPeers().forEach((x, i) => { moving.add(x.key); setTimeout(() => { safe(() => x.dc.send(JSON.stringify({v: 1, mv: room}))); setTimeout(() => safe(() => x.pc.close()), 1500); }, i * 80); }); // not all at once: they all come back
+    clearTimeout(moving.t); moving.t = setTimeout(() => { moving.clear(); renderInvite(); }, 15000);
+    peers.clear(); seenMsg.clear(); far.clear(); answers = []; lastPub = lastDir = ''; clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0;
+    if (!was.relay.meet) setTimeout(() => signed(was, JSON.stringify({v: 1, st: 'closed', q: ++party.seq})).then(m => post(was, m)).catch(() => {}), 5000); // a relay keeps the last word: it must not look open to the next one with the old code
+    was.old = new Set(); olds.push(was); if (olds.length > 4) olds.shift().sub.close();
+    answerAt({ch, priv: kp.privateKey, pub: party.pub, base: was.base, sid: was.sid}, tok, party.at);
+    renderInvite(); stagePostAt = 0; postStage(); publishNow(); // now, not soon: the code may change again before that, and a phone that lands here needs a word to go on
+  })().finally(() => { turning = null; });
+}
+/* whoever was here before hears the new code, whoever was removed hears it is over, a stranger hears nothing */
+function moved(p, pc, dc, id, yes) {
+  if (P && P.sid === p.sid && folk.has(id)) safe(() => { if (yes) dc.send(yes); dc.send(JSON.stringify(kicked.has(id) ? {v: 1, st: 'closed', q: ++party.seq} : {v: 1, mv: party.room})); });
+  setTimeout(() => safe(() => pc.close()), 1500);
+}
+/* somebody knocks at an earlier code */
+async function redirect(p, sdp, reply, g) {
+  if (!RTC || !P || P.sid !== p.sid || typeof sdp !== 'string' || !/^v=0/.test(sdp) || sdp.length > 8000 || p.old.size >= 12 || (g && !folk.has(g))) return;
+  const pc = new RTCPeerConnection(ICE), end = () => { p.old.delete(pc); safe(() => pc.close()); }; p.old.add(pc); setTimeout(end, 15000);
+  pc.ondatachannel = e => {
+    const dc = e.channel; let asked = false;
+    if (g) { if (dc.readyState === 'open') moved(p, pc, dc, g); else dc.onopen = () => moved(p, pc, dc, g); return; }
+    dc.onmessage = async m => {
+      if (asked || typeof m.data !== 'string' || m.data.length > 2048) return; asked = true;
+      const d = await unsign(p.ch, m.data), fp = prints(pc); if (!proves(d, fp)) return end();
+      moved(p, pc, dc, d.id.slice(0, 16), await signed(p, JSON.stringify({v: 1, fp})));
+    };
+  };
+  try { await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(sdp)}); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc); await reply(pc); } catch { end(); }
+}
+function removeGuest(g) {
+  if (!P || !GID.test(g) || kicked.has(g)) return;
+  const peer = peers.get(g), name = folk.get(g); kicked.add(g); moving.delete(g);
+  for (const [r, gg] of inflightReq) if (gg === g) inflightReq.delete(r);
+  const crateRs = new Set(party.crates.filter(c => c.g === g).map(c => c.r));
+  party.crates = party.crates.filter(c => c.g !== g);
+  if (peek && D[peek].t && (D[peek].t.g === g || crateRs.has(D[peek].t.crate))) setPeek(false);
+  S.queue = S.queue.filter(t => t.g !== g && !crateRs.has(t.crate));
+  for (const t of S.queue) if (t.v && t.v.includes(g)) t.v = t.v.filter(x => x !== g);
+  for (const t of [...S.queue]) if (!t.err && !t.auto && t.v && t.v.length) lift(t);
+  store.set('queue', S.queue); save();
+  if (peer) {
+    peers.delete(g);
+    const bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq});
+    if (peer.dc && peer.dc.readyState === 'open') safe(() => peer.dc.send(bye));
+    setTimeout(() => safe(() => peer.pc.close()), 1500);
+  }
+  saveParty(); renderQueue(); syncStandby(); renderInvite();
+  toast(`${name || 'The guest'} is out. The party has a new code.`); changeCode();
 }
 /* a laptop that slept, or changed networks, meets its guests again at once */
 const remeet = () => { if (P && P.relay.meet) P.sub.wake(true); };
@@ -2238,33 +2314,37 @@ const post = (p, m) => { const now = Date.now(); sent = sent.filter(t => now - t
 const far = new Set(); // guests that need the relay
 const isFar = g => { if (far.has(g)) return; if (far.size > 300) far.delete(far.values().next().value); far.add(g); clearTimeout(pubT); pubT = 0; publishSoon(); };
 const onMeet = (p, m) => {
-  const o = m.payload; if (m.type !== 'OFFER' || P !== p || typeof m.src !== 'string' || !o || !o.sdp) return;
-  acceptPeer(p, '', {s: o.sdp.sdp}, pc => p.relay.send('ANSWER', m.src, {sdp: {type: 'answer', sdp: pc.localDescription.sdp}, type: 'data', connectionId: String(o.connectionId).slice(0, 40)}));
+  const o = m.payload; if (m.type !== 'OFFER' || (P !== p && !p.old) || typeof m.src !== 'string' || !o || !o.sdp) return;
+  const reply = pc => p.relay.send('ANSWER', m.src, {sdp: {type: 'answer', sdp: pc.localDescription.sdp}, type: 'data', connectionId: String(o.connectionId).slice(0, 40)});
+  if (p.old) redirect(p, o.sdp.sdp, reply); else acceptPeer(p, '', {s: o.sdp.sdp}, reply);
 };
+const meetFolk = g => { if (folk.has(g)) return; if (folk.size > 500) folk.delete(folk.keys().next().value); folk.set(g, ''); };
 async function acceptPeer(p, g, o, reply) {
   const meet = !g; // through the meeting point, a phone says who it is once the line is open
   if (!RTC || typeof o.s !== 'string' || !/^v=0/.test(o.s) || o.s.length > (meet ? 8000 : 3000) || (!meet && !(Math.abs(Date.now() - o.a) < 120000))) return;
   const old = peers.get(g), now = Date.now(); if (old) { if (!(o.a > old.a)) return; old.gone(); }
   answers = answers.filter(t => now - t < 3600000);
-  const [hour, minute, open] = meet ? [Infinity, 40, 20] : [90, 20, 12];
+  const [hour, minute, open] = meet ? [Infinity, 80, 20] : [90, 20, 12];
   if (peers.size >= 60 || answers.length >= hour || answers.filter(t => now - t < 60000).length >= minute || [...peers.values()].filter(x => !x.dc).length >= open) { if (g) isFar(g); return; }
-  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, key: g || 'new ' + rnd(8), a: o.a, at: 0, sec: 0, n: 0}; peers.set(me.key, me); let off, seen = false, asked = false;
+  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, key: g || 'new ' + rnd(8), a: o.a, at: 0, sec: 0, n: 0}; peers.set(me.key, me); if (g) meetFolk(g); let off, seen = false, asked = false;
   const gone = me.gone = () => { if (peers.get(me.key) !== me) return; peers.delete(me.key); safe(() => pc.close()); renderInvite(); if (!meet && P === p) isFar(me.key); };
   pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) gone(); else if (pc.connectionState === 'disconnected') off = setTimeout(gone, 8000); };
   pc.ondatachannel = e => {
     if (seen) { safe(() => e.channel.close()); return; }
     seen = true; const dc = e.channel; if (!meet) me.dc = dc;
-    const hello = () => { me.dc = dc; far.delete(me.key); publishDirect(me); renderInvite(); };
+    const hello = () => { if (P !== p) return moved(p, pc, dc, me.key); me.dc = dc; far.delete(me.key); moving.delete(me.key); meetFolk(me.key); publishDirect(me); renderInvite(); };
     const prove = async text => {
       if (asked) return; asked = true;
-      const m = await unsign(p.ch, text), fp = prints(pc); if (P !== p || !proves(m, fp)) return gone();
-      const id = m.id.slice(0, 16), yes = await signed(p, JSON.stringify({v: 1, fp})); if (P !== p || peers.get(me.key) !== me) return;
-      if (dc.readyState !== 'open') return gone();
+      const m = await unsign(p.ch, text), fp = prints(pc); if (!proves(m, fp)) return gone();
+      const id = m.id.slice(0, 16), yes = await signed(p, JSON.stringify({v: 1, fp})); if (P !== p) return moved(p, pc, dc, id, yes); if (peers.get(me.key) !== me) return;
+      if (dc.readyState !== 'open' || kicked.has(id)) return gone();
       const was = peers.get(id); if (was) was.gone(); peers.delete(me.key); me.key = id; peers.set(id, me); safe(() => dc.send(yes)); hello();
     };
     dc.onclose = gone;
     dc.onmessage = m => {
-      if (typeof m.data !== 'string' || m.data.length > 2048 || P !== p || peers.get(me.key) !== me) return;
+      if (typeof m.data !== 'string' || m.data.length > 2048) return;
+      if (P !== p) { if (!me.dc) prove(m.data); return; }
+      if (peers.get(me.key) !== me) return;
       const now = Date.now(); if (now - me.sec > 1000) { me.sec = now; me.n = 0; }
       if (++me.n > 40) { if (me.n > 400) gone(); return; }
       if (!me.dc) return prove(m.data);
@@ -2272,6 +2352,7 @@ async function acceptPeer(p, g, o, reply) {
       if (x.k === 'hi') { safe(() => dc.send('{"v":1}')); return; } // a phone that woke up checks that the line still works
       if (x.k === 'lamp') { me.lamp = x.on === 1; me.hold = false; return; }
       if (x.k === 'hold') { me.hold = me.lamp && x.on === 1; return; }
+      if (x.k === 'me') { if ((me.names = (me.names || 0) + 1) < 30) { folk.set(me.key, plain(x.n, 20)); renderInvite(); } return; }
       if (x.k === 'fx') { if (now - me.at < 350) return; me.at = now; }
       fromGuest(p, {...x, g: me.key}, true); // the connection says who this is, not the message
     };
@@ -2280,7 +2361,7 @@ async function acceptPeer(p, g, o, reply) {
   try {
     await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(o.s)}); answers.push(now);
     await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
-    if (P !== p) return gone();
+    if (P !== p && !p.old) return gone();
     if (meet) reply(pc); else await post(p, await sdpMsg(p, pc, {rt: 1, r: o.r}));
   } catch { gone(); return; }
   setTimeout(() => { if (!me.dc || me.dc.readyState !== 'open') gone(); }, meet ? 12000 : 25000);
@@ -2312,8 +2393,8 @@ function addCrate(p, l, g, r, by) {
   if (crateBy.size > 300) crateBy.delete(crateBy.keys().next().value);
   crating.add(g); crateBy.set(g, n + 1);
   crateQ = crateQ.then(async () => { // one at a time: each opens a hidden player to read the list
-    if (P !== p) return;
-    const ids = [...new Set(await importPlaylist(l, true))].slice(0, 100); if (P !== p) return;
+    if (!sameParty(p, g)) return;
+    const ids = [...new Set(await importPlaylist(l, true))].slice(0, 100); if (!sameParty(p, g)) return;
     if (!ids.length) return refuse(r, 'nolist');
     if (full()) return refuse(r, 'busy');
     party.crates = [...party.crates.filter(c => c.g !== g), {g, r, by, ids, n: 0}]; saveParty();
@@ -2341,18 +2422,19 @@ function floats(c) {
     setTimeout(() => el.remove(), ms + delay + 50);
   } });
 }
-async function onGuest(text, id, time) {
-  const p = P; if (!p || seenMsg.has(id)) return;
-  seenMsg.add(id); party.last = id; saveParty();
-  const m = await unsign(p.ch, text); if (!m || P !== p) return;
+async function onGuest(p, text, id, time) {
+  if ((P !== p && !p.old) || seenMsg.has(id)) return;
+  seenMsg.add(id); if (P === p) { party.last = id; saveParty(); }
+  const m = await unsign(p.ch, text); if (!m || (P !== p && !p.old)) return;
   /* a copy of an old message, sent again by someone else, is late or already seen */
   const d = m.d, g = m.id.slice(0, 16), once = [g, d.k, d.r, d.a].join(); if (!(Math.abs((time || Date.now() / 1000) * 1000 - d.a) < 180000) || seenMsg.has(once)) return;
   if (seenMsg.size > 4000) for (const k of [...seenMsg].slice(0, 2000)) seenMsg.delete(k);
-  seenMsg.add(once); return fromGuest(p, {...d, g}, false);
+  seenMsg.add(once); if (p.old) return d.k === 'rtc' ? redirect(p, d.s, async pc => p.relay.pub(p.ch.ts, await sdpMsg(p, pc, {rt: 1, r: d.r})), g) : undefined;
+  return fromGuest(p, {...d, g}, false);
 }
 async function fromGuest(p, o, near) {
   const {g, r} = o;
-  if (o.v !== 1 || !GID.test(g) || !RID.test(r) || !['add', 'drop', 'up', 'fx', 'crate', 'rtc'].includes(o.k)) return;
+  if (o.v !== 1 || !GID.test(g) || !RID.test(r) || kicked.has(g) || !['add', 'drop', 'up', 'fx', 'crate', 'rtc'].includes(o.k)) return;
   if (o.k === 'fx') { // near ones are paced by their connection; relay ones count below
     if (!party.crowd || !Array.isArray(o.c) || o.c.length !== EMO.length || !o.c.every(n => Number.isInteger(n) && n >= 0 && n <= 9) || !o.c.some(Boolean)) return;
     if (near) return cheer(o.c, g);
@@ -2378,7 +2460,7 @@ async function fromGuest(p, o, near) {
     return party.paused ? refuse(r, 'paused') : addCrate(p, o.l, g, r, plain(o.n, 20));
   }
   if (o.k === 'drop') { // a guest can take back only their own waiting song: anyone with the link can read ids, so it takes the secret behind the add's hash
-    const t = S.queue.find(q => q.r === r && q.g === g); if (!t || !t.h || typeof o.z !== 'string' || !/^[0-9a-z]{16}$/.test(o.z) || await dropHash(o.z) !== t.h || P !== p) return;
+    const t = S.queue.find(q => q.r === r && q.g === g); if (!t || !t.h || typeof o.z !== 'string' || !/^[0-9a-z]{16}$/.test(o.z) || await dropHash(o.z) !== t.h || !sameParty(p, g)) return;
     S.queue = S.queue.filter(q => q !== t); save(); renderQueue(); syncStandby(); return;
   }
   if (S.queue.some(q => q.r === r) || inflightReq.has(r)) return;
@@ -2406,19 +2488,20 @@ async function fromGuest(p, o, near) {
       try {
         let query = qStr;
         if (spOk) {
-          const m = await spotifyMeta(o.sp); if (!m) return refuse(r, 'nomatch');
+          const m = await spotifyMeta(o.sp); if (!m) return sameParty(p, g) && refuse(r, 'nomatch');
           query = m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`;
         } else if (amOk) {
-          const m = await appleMeta(o.am, o.cc); if (!m) return refuse(r, 'nomatch');
+          const m = await appleMeta(o.am, o.cc); if (!m) return sameParty(p, g) && refuse(r, 'nomatch');
           query = [m.artist, m.track].filter(Boolean).join(' ');
         }
+        if (!sameParty(p, g)) return;
         if (lookupCache.has(qKey(query))) hit = lookupCache.get(qKey(query));
         else { lookupSpend(); hit = await ytPickBest(query); lookupCache.set(qKey(query), hit || null); }
         lookupCache.set(key, hit || null);
-      } catch { if (P === p) refuse(r, 'nomatch'); return; }
+      } catch { if (sameParty(p, g)) refuse(r, 'nomatch'); return; }
       finally { inflightReq.delete(r); }
     }
-    if (P !== p) return;
+    if (!sameParty(p, g)) return;
     if (!hit || !VALID.test(hit.id)) return refuse(r, 'nomatch');
     vid = hit.id; preTitle = hit.title || ''; preAuthor = hit.author || ''; preDur = hit.dur || '';
     if (party.paused) return refuse(r, 'paused');
@@ -2474,8 +2557,27 @@ async function publishNow() {
 const guestLink = () => {
   const u = new URL(location.href); u.search = ''; u.hash = '';
   if (u.pathname.endsWith('/')) u.pathname += 'booth.html';
-  return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (relayBase() ? '&r=' + encodeURIComponent(relayBase()) : '');
+  const base = P ? P.base : relayBase();
+  return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (base ? '&r=' + encodeURIComponent(base) : '');
 };
+/* who is here. Rows change in place, so the one under the mouse stays put */
+function renderGuests() {
+  const ul = $('#invGuestList'), who = here(), list = who.map(g => {
+    const n = folk.get(g), ns = S.queue.filter(t => t.g === g && !t.err).length, nv = S.queue.filter(t => (t.v || []).includes(g)).length;
+    return [g, n || 'Guest', [ns ? `${ns} song${ns === 1 ? '' : 's'} waiting` : '', nv ? T.votes(nv) : ''].filter(Boolean).join(' · ')];
+  });
+  const sig = JSON.stringify(list); if (sig === folkSig) return; folkSig = sig;
+  $('#invGuests').hidden = !list.length;
+  for (const li of [...ul.children]) if (!who.includes(li.dataset.g)) li.remove();
+  list.forEach(([g, n, facts], i) => {
+    let li = ul.children[i];
+    if (!li || li.dataset.g !== g) {
+      li = document.createElement('li'); li.dataset.g = g; ul.insertBefore(li, ul.children[i] || null);
+      li.innerHTML = `<i style="background:${look(g).c[5]}"></i><span><b></b><small></small></span><button class="btn sm" type="button">Remove</button>`;
+    }
+    txt(li.querySelector('b'), n); txt(li.querySelector('small'), facts); li.querySelector('button').setAttribute('aria-label', `Remove ${n}`);
+  });
+}
 function renderInvite() {
   if (GUEST) return;
   const on = !!party.room, btn = $('#inviteBtn');
@@ -2484,6 +2586,7 @@ function renderInvite() {
   btn.setAttribute('aria-label', on ? 'Guests: the party is open' : 'Invite guests');
   txt($('#invHow'), relayBase() ? `Song requests and first names travel through ${relayBase().replace(/^https?:\/\//, '')}, encrypted so the relay can’t read them. When the network allows it, each phone then connects straight to this browser.` : 'Phones find this computer through PeerJS’s free public server, then connect straight to it. Song requests and first names don’t pass through that server.');
   renderWelcome();
+  renderGuests();
   if (!on) { qrFor = ''; $('#invQr').innerHTML = ''; $('#stQr').innerHTML = ''; return; }
   const link = guestLink();
   if (qrFor !== link) { qrFor = link; qrCode = qrSvg(link); $('#invQr').innerHTML = qrCode; $('#stQr').innerHTML = qrCode; $('#welQr').innerHTML = qrCode; }
@@ -2492,7 +2595,7 @@ function renderInvite() {
   $('#invCrates').hidden = !party.crates.length;
   $('#invCrateList').innerHTML = party.crates.map(c => `<li><span><b>${esc(c.by || 'A guest')}</b>, ${c.ids.length} song${c.ids.length === 1 ? '' : 's'}</span><button class="ib" type="button" data-cr="${esc(c.r)}" title="Remove this playlist" aria-label="Remove ${esc(c.by || 'this guest')}’s playlist">${IC.x}</button></li>`).join('');
   const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
-  const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'taken' ? ['down', 'New phones can’t join. Close the party and open it again.'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (openPeers().length ? `${openPeers().length} phone${openPeers().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
+  const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'taken' ? ['down', 'New phones can’t join. Close the party and open it again.'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (here().length ? `${here().length} phone${here().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
   const mn = $('#invMatchNote');
   if (mn) mn.textContent = hasYtApi() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
@@ -2532,6 +2635,7 @@ async function guestBoot() {
   if (G.room !== ROOM || !Array.isArray(G.reqs)) { G.room = ROOM; G.key = null; G.reqs = []; G.votes = []; G.crate = null; G.hs = ''; }
   G.reqs = G.reqs.filter(q => q && RID.test(q.r) && (VALID.test(q.i || '') || q.q || q.sp || q.am)).slice(0, 20); saveG();
   $('#gName').value = G.n; $('#gHint').innerHTML = T.gHint[PLAT];
+  if (ROOM && safe(() => sessionStorage.getItem('booth.lamp')) === ROOM) lampOn(); safe(() => sessionStorage.removeItem('booth.lamp')); // it was a light before the code changed
   if (!ROOM) { gConn = 'link'; renderGuest(); return; }
   if (!CRYPTO) { gConn = 'secure'; renderGuest(); return; }
   gCh = await channel(ROOM); gRelay = GRELAY ? Relay(GRELAY) : Meet();
@@ -2558,8 +2662,14 @@ async function guestBoot() {
   gTick = setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail) || (G.crate && !GS.c.has(G.crate.r))) renderGuest(); }, 5000);
 }
 /* the phone's own line to the host. Without one, everything goes through the host's relay, or waits for the line if there is none */
-let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false, gLone = 0;
+let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false, gLone = 0, gMoving = false;
 const gNear = () => !!(gDc && gDc.readyState === 'open');
+const gSendName = () => { if (gNear()) safe(() => gDc.send(JSON.stringify({v: 1, k: 'me', r: rnd(8), n: G.n}))); };
+function moveRoom(room) {
+  if (gMoving || room === ROOM) return;
+  gMoving = true; G.room = room; saveG(); if (gLamp) safe(() => sessionStorage.setItem('booth.lamp', room));
+  gSub.close(); const h = new URLSearchParams(location.hash.slice(1)); h.set('p', room.match(/.{4}/g).join('-')); location.hash = h; // and the page reloads
+}
 const gLine = () => new Promise((yes, no) => { const t0 = Date.now(), t = setInterval(() => { if (gNear()) { clearInterval(t); yes(); } else if (Date.now() - t0 > 10000) { clearInterval(t); no(new Error('no line')); } }, 100); });
 const gSend = async x => { if (!gNear() && gRelay.meet) await gLine(); if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await signed(gMe, JSON.stringify({...x, a: Date.now()}))); };
 /* a phone that slept may hold a dead line: ask, and don't use it until the host answers */
@@ -2570,23 +2680,26 @@ function gProbe() {
 }
 async function gConnect() {
   const meet = gRelay && gRelay.meet;
-  if (!RTC || !gCh || (!GS.q && !meet) || GS.st === 'closed' || gNear() || gRtc || (meet ? !gRelay.ready() : gTry >= 6) || document.hidden || Date.now() < gNext) return;
+  if (gMoving || !RTC || !gCh || (!GS.q && !meet) || GS.st === 'closed' || gNear() || gRtc || (meet ? !gRelay.ready() : gTry >= 6) || document.hidden || Date.now() < gNext) return;
   gTry++; gNext = Date.now() + (meet ? Math.min(15000, 2500 * gTry) : 15000 * gTry);
   const pc = new RTCPeerConnection(ICE), dc = pc.createDataChannel('booth'), me = gRtc = {pc, r: rnd(8)};
   let over = false, sure = !meet, off, line = Promise.resolve();
   const end = me.end = () => {
-    if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; if (me.answered && !sure) gStuck = true; if (meet && !sure && !me.answered) gLone++;
-    safe(() => pc.close()); if (!document.hidden) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
+    if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; safe(() => pc.close()); if (gMoving) return;
+    if (me.answered && !sure) gStuck = true; if (meet && !sure && !me.answered) gLone++;
+    if (!document.hidden) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
   };
-  const ready = () => { clearTimeout(off); gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
+  const ready = () => { clearTimeout(off); gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); gSendName(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
   const take = async text => {
-    if (over || typeof text !== 'string' || text.length > 16000) return;
+    if (over || gMoving || typeof text !== 'string' || text.length > 16000) return;
     if (!sure) { // the first word must be the host's own signature on this line
       const m = await unsign(gCh, text), fp = prints(pc); if (over) return; if (dc.readyState !== 'open' || !proves(m, fp) || m.id.slice(0, 24) !== ROOM) return end();
       sure = true; ready(); return;
     }
     if (gDc !== dc) { gDc = dc; renderGuest(); }
-    const d = safe(() => JSON.parse(text)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
+    const d = safe(() => JSON.parse(text));
+    if (d && d.v === 1 && typeof d.mv === 'string' && /^[0-9a-z]{24}$/.test(d.mv)) return moveRoom(d.mv);
+    if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
   };
   dc.onopen = async () => { if (!meet) return ready(); const fp = prints(pc); if (!fp) return end(); const yes = await signed(gMe, JSON.stringify({v: 1, fp})); safe(() => dc.send(yes)); };
   dc.onclose = end;
@@ -2712,7 +2825,7 @@ function renderGuest() {
   setRec($('#gRec'), n ? n.i : '');
   txt($('#gNow'), n ? n.t || 'Loading title…' : GS.q ? 'Nothing playing yet' : 'Joining the party…');
   $('#gNow').classList.toggle('idle', !n); txt($('#gNowA'), n ? [n.a, n.g ? T.by(n.n) : n.c].filter(Boolean).join(' · ') : '');
-  $('#gLight').hidden = !(GS.ci && gNear()); if (!GS.ci) lampOff();
+  $('#gLight').hidden = !(GS.ci && gNear()); if (GS.q && !GS.ci) lampOff();
   $('#gPads').hidden = !GS.cr; for (const b of $('#gPads').children) b.disabled = !GS.q;
   const row = (o, title, sub, act, nx) => `<li class="row" style="${skin(o.i)}">${VALID.test(o.i || '') ? rec(o.i) : `<div class="plth">${o.list ? IC.list : IC.search}</div>`}<div class="meta"><b>${nx ? '<span class="nx">Next</span>' : ''}${esc(title || 'Loading title…')}</b><span>${esc(sub)}</span></div><div class="acts">${act || ''}</div></li>`;
   const titleOf = q => { const u = (GS.now && GS.now.r === q.r && GS.now) || GS.up.find(x => x.r === q.r); return (u && u.t) || q.t || ''; };
@@ -2823,7 +2936,7 @@ if (GUEST) {
     $('#gq').value = pick; guestAdd(pick);
   });
   document.addEventListener('click', e => { if (!e.target.closest('.gsec')) hideGSuggest(); });
-  $('#gName').addEventListener('change', e => { G.n = plain(e.target.value, 20); e.target.value = G.n; saveG(); });
+  $('#gName').addEventListener('change', e => { const n = plain(e.target.value, 20); e.target.value = n; if (n !== G.n) { G.n = n; saveG(); gSendName(); } });
   $('#gMine').addEventListener('click', async e => {
     if (e.target.closest('[data-cx]')) { G.crate = null; renderGuest(); return; }
     const b = e.target.closest('button[data-r]'); if (!b) return;
@@ -3520,6 +3633,10 @@ $('#invCopy').addEventListener('click', () => copy(guestLink(), 'Guest link copi
 $('#invPause').addEventListener('change', e => { party.paused = e.target.checked; saveParty(); renderInvite(); publishSoon(500); });
 $('#invLimit').addEventListener('change', e => { party.limit = Math.min(5, Math.max(1, +e.target.value || 2)); saveParty(); publishSoon(500); });
 $('#invCrowd').addEventListener('change', e => { party.crowd = e.target.checked; saveParty(); publishSoon(500); });
+$('#invGuestList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  twice(b, 'Tap again', () => { const li = b.parentNode, next = li.nextElementSibling || li.previousElementSibling; removeGuest(li.dataset.g); (next ? next.querySelector('button') : $('#invCode')).focus(); });
+});
 $('#invCrateList').addEventListener('click', e => {
   const b = e.target.closest('button[data-cr]'); if (!b) return;
   party.crates = party.crates.filter(c => c.r !== b.dataset.cr); S.queue = S.queue.filter(t => t.crate !== b.dataset.cr);
@@ -3527,6 +3644,7 @@ $('#invCrateList').addEventListener('click', e => {
 });
 $('#welGo').addEventListener('click', e => { if (party.room) playStarter(); else startParty(e.currentTarget); });
 $('#welHelp').addEventListener('click', () => openSheet(true));
+$('#invCode').addEventListener('click', () => changeCode().then(() => toast('The party has a new code. The phones that are here stay.'), () => toast('Couldn’t change the code. Try again.')));
 $('#invClose').addEventListener('click', e => twice(e.currentTarget, 'Tap again to close', async () => { await closeParty(); toast('The party is closed. Guests can’t add songs.'); }));
 $('#relayf').addEventListener('submit', e => {
   e.preventDefault();
