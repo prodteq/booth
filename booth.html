@@ -2049,22 +2049,25 @@ const Meet = () => {
     meet: true,
     send(type, dst, payload) { if (!ws || ws.readyState !== 1) throw new Error('offline'); ws.send(JSON.stringify({type, dst, payload})); },
     join(id, tok, onMsg, onState) {
-      let dead = false, wait = 1500, tm;
+      let dead = false, taken = false, wait = 1500, tm = 0;
       const go = () => {
-        clearTimeout(tm); let up, beat; const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
+        tm = 0; let up, beat, at = Date.now(); const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
         const ok = () => { clearTimeout(up); if (ws === w && w.readyState === 1) { wait = 1500; onState('ok'); } };
-        w.onopen = () => { up = setTimeout(ok, 1500); beat = setInterval(() => safe(() => w.send('{"type":"HEARTBEAT"}')), 15000); }; // after a quick reload the server gives the place back without a word
-        w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else onMsg(m); };
-        w.onclose = () => { clearTimeout(up); clearInterval(beat); if (ws !== w || dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
+        w.onopen = () => { up = setTimeout(ok, 1500); beat = setInterval(() => { if (Date.now() - at > 45000) { w.onclose(); w.close(); return; } at = Date.now(); safe(() => w.send('{"type":"HEARTBEAT"}')); }, 15000); }; // after a quick reload the server gives the place back without a word, and after a sleep a dead line still looks open
+        w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else if (m.type === 'ID-TAKEN') taken = true; else onMsg(m); };
+        w.onclose = () => { clearTimeout(up); clearInterval(beat); if (ws !== w || dead) return; ws = null; onState(taken ? 'taken' : 'down'); taken = false; tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
       };
-      const rest = () => { clearTimeout(tm); const w = ws; ws = null; if (w) w.close(); };
+      const rest = () => { clearTimeout(tm); tm = 0; const w = ws; ws = null; if (w) w.close(); };
       go();
-      return {close() { dead = true; rest(); }, rest, wake() { if (!dead && (!ws || ws.readyState > 1)) { wait = 1500; go(); } }};
+      return {close() { dead = true; rest(); }, rest, wake(now) { if (now && !dead) { rest(); wait = 1500; } if (!dead && !ws && !tm) go(); }};
     }
   };
 };
-/* each end's certificate fingerprint, ours first. Signed by both sides, it ties a proof to this one line */
-const prints = pc => [pc.localDescription, pc.remoteDescription].map(d => (/^a=fingerprint:(.+)$/m.exec(d.sdp) || ['', ''])[1].trim().toLowerCase());
+/* each end's certificate fingerprint, ours first. Signed by both sides, it ties a proof to this one line.
+   A second fingerprint or a second part in the offer or answer could hide somebody in between, so then there is no line */
+const oneCert = d => { const f = new Set((d.sdp.match(/^a=fingerprint:.*$/gim) || []).map(x => x.slice(14).trim().toLowerCase())); return f.size === 1 && d.sdp.match(/^m=/gm).length === 1 ? [...f][0] : ''; };
+const prints = pc => { const f = [pc.localDescription, pc.remoteDescription].map(oneCert); return f[0] && f[1] ? f : null; };
+const proves = (m, fp) => !!(m && fp && String(m.d.fp) === [fp[1], fp[0]].join());
 
 /* the relay, for hosts who set their own: it also carries phones that can't connect directly. ntfy: POST to publish, server-sent events to listen.
    Its public server caps a message at 4 KB and each address at 60 requests (one more every 5 s) and 250
@@ -2083,6 +2086,7 @@ const Relay = base => ({
         if (typeof e.data !== 'string' || e.data.length > 8192) return;
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || m.event !== 'message' || typeof m.id !== 'string' || !/^\w{1,32}$/.test(m.id)) return;
+    ready: () => !!ws && ws.readyState === 1,
         last = m.id; onMsg(m.message, m.id, m.time);
       };
       es.onerror = () => { es.close(); if (dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
@@ -2104,7 +2108,7 @@ const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(tru
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 2500);
   navigator.locks.request('booth-party', {signal: ac.signal}, () => { clearTimeout(tm); res(true); return new Promise(f => { claim.free = f; }); }).catch(() => { claim.p = null; res(false); });
 }));
-const unclaim = () => { if (claim.free) claim.free(); claim.p = claim.free = null; };
+const unclaim = () => { aside = true; if (claim.free) claim.free(); claim.p = claim.free = null; };
 const relayBase = () => relayOk(S.set.relay);
 let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '';
 const seenMsg = new Set(), rate = new Map();
@@ -2122,7 +2126,8 @@ async function connectParty() {
   if (!await claim()) { // two tabs would answer the same phones and argue with each other
     party.room = ''; renderInvite(); setNote('relay', '<b>Another Booth tab is running the party.</b> Use that tab, or close it and reload this one.', 'info'); return;
   }
-  aside = false; if (!party.room) return;
+  if (!party.room) { unclaim(); return; } // closed while waiting
+  aside = false;
   try {
     const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
     P = {ch: await channel(party.room), priv, pub: party.pub, relay: relayBase() ? Relay(relayBase()) : Meet()};
@@ -2144,7 +2149,7 @@ async function closeParty() {
 function setRelay(st) {
   relaySt = st; renderInvite();
   const host = esc(relayBase().replace(/^https?:\/\//, ''));
-  setNote('relay', !party.room ? null : st === 'down' && !host ? '<b>New phones can’t join right now.</b> The server that introduces them isn’t answering. The music and the phones already here carry on, and Booth keeps trying.' : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
+  setNote('relay', !party.room ? null : st === 'taken' ? '<b>Something else is using this party’s code.</b> New phones can’t join. Close the party and open it again to get a new code.' : st === 'down' && !host ? '<b>New phones can’t join right now.</b> The server that introduces them isn’t answering. The music and the phones already here carry on, and Booth keeps trying.' : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
 }
 /* a guest's request the host turned down, or a guest song the host removed: guests see why */
 const inflightReq = new Map();
@@ -2177,6 +2182,9 @@ const iceDone = pc => new Promise(res => {
 /* the relay takes 4 KB: leave out the TCP routes, which browsers can't use with each other, and all but n local ones */
 const sdpOf = (pc, n) => pc.localDescription.sdp.split('\r\n').filter(l => !/^a=candidate/.test(l) || (!/ tcp /i.test(l) && (/ typ srflx/.test(l) || n-- > 0))).map(l => l.replace(/^(a=candidate.*?) generation .*/, '$1')).join('\n');
 const sdpIn = s => s.replace(/\r?\n/g, '\r\n');
+/* a laptop that slept, or changed networks, meets its guests again at once */
+const remeet = () => { if (P && P.relay.meet) P.sub.wake(true); };
+addEventListener('online', remeet);
 const sdpMsg = async (w, pc, o) => { let m; for (const n of [8, 3, 1]) { m = await signed(w, JSON.stringify({v: 1, ...o, s: sdpOf(pc, n)})); if (m.length <= 4000) break; } return m; };
 /* the relay's free limit is 250 messages a day, so the host counts what it sends */
 let sent = [], answers = [];
@@ -2192,7 +2200,7 @@ async function acceptPeer(p, g, o, reply) {
   if (!RTC || typeof o.s !== 'string' || !/^v=0/.test(o.s) || o.s.length > (meet ? 8000 : 3000) || (!meet && !(Math.abs(Date.now() - o.a) < 120000))) return;
   const old = peers.get(g), now = Date.now(); if (old) { if (!(o.a > old.a)) return; old.gone(); }
   answers = answers.filter(t => now - t < 3600000);
-  const [hour, minute, open] = meet ? [400, 40, 20] : [90, 20, 12];
+  const [hour, minute, open] = meet ? [Infinity, 40, 20] : [90, 20, 12];
   if (peers.size >= 60 || answers.length >= hour || answers.filter(t => now - t < 60000).length >= minute || [...peers.values()].filter(x => !x.dc).length >= open) { if (g) isFar(g); return; }
   const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, key: g || 'new ' + rnd(8), a: o.a, at: 0, sec: 0, n: 0}; peers.set(me.key, me); let off, seen = false, asked = false;
   const gone = me.gone = () => { if (peers.get(me.key) !== me) return; peers.delete(me.key); safe(() => pc.close()); renderInvite(); if (!meet && P === p) isFar(me.key); };
@@ -2203,13 +2211,14 @@ async function acceptPeer(p, g, o, reply) {
     const hello = () => { me.dc = dc; far.delete(me.key); publishDirect(me); renderInvite(); };
     const prove = async text => {
       if (asked) return; asked = true;
-      const m = await unsign(p.ch, text), fp = prints(pc); if (!m || P !== p || !fp[0] || String(m.d.fp) !== [fp[1], fp[0]].join()) return gone();
-      const id = m.id.slice(0, 16), was = peers.get(id), yes = await signed(p, JSON.stringify({v: 1, fp})); if (P !== p || peers.get(me.key) !== me) return;
-      if (was) was.gone(); peers.delete(me.key); me.key = id; peers.set(id, me); safe(() => dc.send(yes)); hello();
+      const m = await unsign(p.ch, text), fp = prints(pc); if (P !== p || !proves(m, fp)) return gone();
+      const id = m.id.slice(0, 16), yes = await signed(p, JSON.stringify({v: 1, fp})); if (P !== p || peers.get(me.key) !== me) return;
+      if (dc.readyState !== 'open') return gone();
+      const was = peers.get(id); if (was) was.gone(); peers.delete(me.key); me.key = id; peers.set(id, me); safe(() => dc.send(yes)); hello();
     };
     dc.onclose = gone;
     dc.onmessage = m => {
-      if (typeof m.data !== 'string' || m.data.length > 2048 || P !== p) return;
+      if (typeof m.data !== 'string' || m.data.length > 2048 || P !== p || peers.get(me.key) !== me) return;
       const now = Date.now(); if (now - me.sec > 1000) { me.sec = now; me.n = 0; }
       if (++me.n > 40) { if (me.n > 400) gone(); return; }
       if (!me.dc) return prove(m.data);
@@ -2437,7 +2446,7 @@ function renderInvite() {
   $('#invCrates').hidden = !party.crates.length;
   $('#invCrateList').innerHTML = party.crates.map(c => `<li><span><b>${esc(c.by || 'A guest')}</b>, ${c.ids.length} song${c.ids.length === 1 ? '' : 's'}</span><button class="ib" type="button" data-cr="${esc(c.r)}" title="Remove this playlist" aria-label="Remove ${esc(c.by || 'this guest')}’s playlist">${IC.x}</button></li>`).join('');
   const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
-  const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (openPeers().length ? `${openPeers().length} phone${openPeers().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
+  const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'taken' ? ['down', 'New phones can’t join. Close the party and open it again.'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (openPeers().length ? `${openPeers().length} phone${openPeers().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
   const mn = $('#invMatchNote');
   if (mn) mn.textContent = hasYtApi() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
@@ -2487,7 +2496,7 @@ async function guestBoot() {
   }
   gMe = {ch: gCh, priv, pub: G.pub};
   if (gRelay.meet && !RTC) { gConn = 'nortc'; renderGuest(); return; }
-  const state = st => { gConn = st; renderGuest(); if (st === 'ok') gConnect(); };
+  const state = st => { gConn = st === 'taken' ? 'down' : st; renderGuest(); if (st === 'ok') { gNext = 0; gConnect(); } };
   if (gRelay.meet) gSub = gRelay.join('booth_' + rnd(20), rnd(12), m => {
     const o = m.payload, me = gRtc; if (!me) return;
     if (m.type === 'ANSWER' && o && o.connectionId === me.r && o.sdp && typeof o.sdp.sdp === 'string') { me.answered = true; me.pc.setRemoteDescription({type: 'answer', sdp: o.sdp.sdp}).catch(() => {}); }
@@ -2503,7 +2512,7 @@ async function guestBoot() {
   gTick = setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail) || (G.crate && !GS.c.has(G.crate.r))) renderGuest(); }, 5000);
 }
 /* the phone's own line to the host. Without one, everything goes through the host's relay, or waits for the line if there is none */
-let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false;
+let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false, gLone = 0;
 const gNear = () => !!(gDc && gDc.readyState === 'open');
 const gLine = () => new Promise((yes, no) => { const t0 = Date.now(), t = setInterval(() => { if (gNear()) { clearInterval(t); yes(); } else if (Date.now() - t0 > 10000) { clearInterval(t); no(new Error('no line')); } }, 100); });
 const gSend = async x => { if (!gNear() && gRelay.meet) await gLine(); if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await signed(gMe, JSON.stringify({...x, a: Date.now()}))); };
@@ -2515,22 +2524,23 @@ function gProbe() {
 }
 async function gConnect() {
   const meet = gRelay && gRelay.meet;
-  if (!RTC || !gCh || (!GS.q && !meet) || GS.st === 'closed' || gNear() || gRtc || (gTry >= 6 && !meet) || document.hidden || Date.now() < gNext) return;
-  gTry++; gNext = Date.now() + (meet ? Math.min(30000, 2500 * gTry) : 15000 * gTry);
+  if (!RTC || !gCh || (!GS.q && !meet) || GS.st === 'closed' || gNear() || gRtc || (meet ? !gRelay.ready() : gTry >= 6) || document.hidden || Date.now() < gNext) return;
+  gTry++; gNext = Date.now() + (meet ? Math.min(15000, 2500 * gTry) : 15000 * gTry);
   const pc = new RTCPeerConnection(ICE), dc = pc.createDataChannel('booth'), me = gRtc = {pc, r: rnd(8)};
   let over = false, sure = !meet, off, line = Promise.resolve();
   const end = me.end = () => {
-    if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; if (me.answered && !sure) gStuck = true;
+    if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; if (me.answered && !sure) gStuck = true; if (meet && !sure && !me.answered) gLone++;
     safe(() => pc.close()); gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
   };
-  const ready = () => { clearTimeout(off); gDc = dc; gTry = 0; gNext = 0; gStuck = false; gSub.rest(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
+  const ready = () => { clearTimeout(off); gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
   const take = async text => {
     if (over || typeof text !== 'string' || text.length > 16000) return;
     if (!sure) { // the first word must be the host's own signature on this line
-      const m = await unsign(gCh, text), fp = prints(pc); if (!m || m.id.slice(0, 24) !== ROOM || !fp[0] || String(m.d.fp) !== [fp[1], fp[0]].join()) return end();
+      const m = await unsign(gCh, text), fp = prints(pc); if (over) return; if (dc.readyState !== 'open' || !proves(m, fp) || m.id.slice(0, 24) !== ROOM) return end();
       sure = true; ready(); return;
     }
-    gDc = dc; const d = safe(() => JSON.parse(text)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
+    if (gDc !== dc) { gDc = dc; renderGuest(); }
+    const d = safe(() => JSON.parse(text)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
   };
   dc.onopen = async () => { if (!meet) return ready(); const yes = await signed(gMe, JSON.stringify({v: 1, fp: prints(pc)})); safe(() => dc.send(yes)); };
   dc.onclose = end;
@@ -2570,7 +2580,7 @@ function lampOn() {
   requestAnimationFrame(step);
 }
 function lampOff() {
-  if (!gLamp) return; gLamp = null; lampSay('lamp', 0); $('#gLamp').hidden = true; $('#gLamp').classList.remove('dark', 'hold'); if (wake) safe(() => wake.release());
+  if (!gLamp) return; gLamp = null; lampSay('lamp', 0); $('#gLamp').hidden = true; $('#gLamp').classList.remove('dark', 'hold'); if (wake) wake.release().catch(() => {});
   if (document.fullscreenElement) safe(() => document.exitFullscreen().catch(() => {}));
 }
 function lampSet(d) {
@@ -2683,7 +2693,7 @@ function renderGuest() {
     : gConn === 'down' ? 'Can’t reach the party right now. Trying again…'
     : lost ? 'Can’t find this party. It may have ended, or the link is incomplete.'
     : GS.st === 'paused' ? 'The host has paused requests for now.'
-    : GS.q && gRelay.meet && !gNear() ? 'Reconnecting…'
+    : GS.q && gRelay.meet && !gNear() ? (gLone > 3 ? 'The host’s laptop isn’t answering. It may be asleep, or the party is over. Trying again…' : 'Reconnecting…')
     : GS.q ? `You can have ${GS.l} song${GS.l === 1 ? '' : 's'} waiting at a time${waiting ? `. You have ${waiting}.` : '.'}` : 'Connecting…');
 }
 async function guestAdd(text) {
@@ -2785,7 +2795,11 @@ if (GUEST) {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') lampOff(); });
   }
   $('#gUp').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) vote(b.dataset.v); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gTry = 0; gNext = 0; gProbe(); if (gLamp) requestWake(); if (gSub && !gRtc) gSub.wake(); renderGuest(); gConnect(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (!gSub || GS.st === 'closed') return;
+    if (document.hidden) { if (gRelay.meet && !gNear()) gSub.rest(); return; }
+    gTry = gNext = gLone = 0; gProbe(); if (gLamp) requestWake(); if (!gRtc) gSub.wake(gRelay.meet); renderGuest(); gConnect();
+  });
 }
 
 /* ---------- rendering ---------- */
@@ -3070,7 +3084,7 @@ function twice(btn, label, fn) {
   btn.dataset.orig = btn.textContent; btn.dataset.armed = '1'; btn.textContent = label;
   setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; } }, 3000);
 }
-async function requestWake() { try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch {} }
+async function requestWake() { try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); if (GUEST && !gLamp) wake.release(); } } catch {} }
 function toggleStage(on = !stage) {
   stage = on; document.body.classList.toggle('stage', on);
   if (on) { safe(() => document.documentElement.requestFullscreen().catch(() => {})); requestWake(); }
