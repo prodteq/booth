@@ -2088,9 +2088,10 @@ const Meet = () => {
     join(id, tok, onMsg, onState) {
       let dead = false, taken = false, wait = 1500, tm = 0;
       const go = () => {
-        tm = 0; let up, beat, at = Date.now(); const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
+        tm = 0; let beat, at = Date.now(); const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
+        let up = setTimeout(() => { w.onclose(); w.close(); }, 8000); // a connection that hangs starts over
         const ok = () => { clearTimeout(up); if (ws === w && w.readyState === 1) { wait = 1500; onState('ok'); } };
-        w.onopen = () => { up = setTimeout(ok, 1500); beat = setInterval(() => { if (Date.now() - at > 45000) { w.onclose(); w.close(); return; } at = Date.now(); safe(() => w.send('{"type":"HEARTBEAT"}')); }, 15000); }; // after a quick reload the server gives the place back without a word, and after a sleep a dead line still looks open
+        w.onopen = () => { clearTimeout(up); up = setTimeout(ok, 1500); beat = setInterval(() => { if (Date.now() - at > 45000) { w.onclose(); w.close(); return; } at = Date.now(); safe(() => w.send('{"type":"HEARTBEAT"}')); }, 15000); }; // after a quick reload the server gives the place back without a word, and after a sleep a dead line still looks open
         w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else if (m.type === 'ID-TAKEN') taken = true; else onMsg(m); };
         w.onclose = () => { clearTimeout(up); clearInterval(beat); if (ws !== w || dead) return; ws = null; onState(taken ? 'taken' : 'down'); taken = false; tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
       };
@@ -3839,7 +3840,8 @@ renderStyles(); renderFill(); renderGoogle(); renderLibrary(); updateHint(); app
 if (window.YT && YT.Player) initPlayers();
 renderInvite(); connectParty();
 }
-window.addEventListener('hashchange', () => { if (new URLSearchParams(location.hash.slice(1)).has('p') !== GUEST) location.reload(); });
+/* a link to another party in the same tab changes only the hash */
+window.addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (['p', 'r'].some(k => h.get(k) !== HASH.get(k))) location.reload(); });
 window.__booth = {D, S, get live() { return live; }, get mixing() { return mixing; }, mixNow, addFromText, parseLink, party, applyTheme, curTheme, get ytAuth() { return ytAuth; }, get guest() { return GS; }};
 }
 </script>
