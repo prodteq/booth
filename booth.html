@@ -131,6 +131,8 @@ body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 /* nothing to start: the key goes flat and quiet, and a press takes the host to the add field */
 .mixbtn.idle{background:transparent;color:var(--mute);box-shadow:inset 0 0 0 1px var(--line2);font-size:var(--t-l);cursor:default}
 .mixbtn.idle:active{transform:none;box-shadow:inset 0 0 0 1px var(--line2)}
+@keyframes landpulse{30%{filter:brightness(1.14)}}
+.mixbtn.landed{animation:landpulse .7s var(--ease)}
 .host .mixbtn.idle{min-height:72px}
 
 /* Take over: decks and mixer drawn as one faceplate */
@@ -426,6 +428,7 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
   <button class="btn quiet" id="inviteBtn" type="button" title="Let guests add songs from their phones" aria-label="Invite guests" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><path d="M12 12h1.5M16.5 12v1.5M12 16.5h5"/></svg><span class="lbl">Invite</span></button>
   <button class="btn quiet" id="viewBtn" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6h7M15.5 6h1M3.5 14h1M8.5 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="6.5" cy="14" r="2"/></svg><span class="lbl">Take over</span></button>
   <button class="btn quiet" id="stageBtn" type="button" title="Full-screen video for the TV (F)" aria-label="Big screen"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5"/><path d="M7 17h6"/></svg><span class="lbl">Big screen</span></button>
+  <button class="btn quiet" id="stagePopBtn" type="button" title="Open the room view in a second window. Drag it to the TV" aria-label="Open stage window"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="10" height="7" rx="1.5"/><rect x="9.5" y="9.5" width="8" height="7" rx="1.5"/></svg><span class="lbl">Stage</span></button>
   <button class="ib" id="themeBtn" type="button" title="Switch to light mode" aria-label="Switch to light mode"></button>
   <button class="ib" id="menuBtn" type="button" title="Settings and help" aria-label="Settings and help" aria-haspopup="dialog"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h13M3.5 13.5h13"/></svg></button>
 </header>
@@ -639,6 +642,8 @@ const VALID = /^[\w-]{11}$/;
 const relayOk = s => { try { const u = new URL(String(s || '').trim()); return (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) && !u.username && !u.password && !u.search && !u.hash ? (u.origin + u.pathname).replace(/\/+$/, '') : ''; } catch { return ''; } };
 /* guest mode: the invite link is this page with #p=<room>, and &r=<relay> when the host uses another relay */
 const HASH = new URLSearchParams(location.hash.slice(1)), GUEST = HASH.has('p');
+/* stage mode: this page opened as a second window (#stage) shows the room view, read-only */
+const STAGEPOP = /^#stage\b/.test(location.hash);
 const ROOM = GUEST && /^[0-9a-z]{24}$/.test((HASH.get('p') || '').replace(/-/g, '')) ? HASH.get('p').replace(/-/g, '') : '';
 const RELAY = 'https://ntfy.sh', GRELAY = relayOk(HASH.get('r')) || RELAY;
 /* first names and titles from other people: no control or direction characters, collapsed spaces, capped */
@@ -1021,6 +1026,9 @@ function finish() {
   df.t = null;
   live = m.to; setFader(live === 'A' ? 0 : 1);
   syncStandby(); render();
+  /* the mix landed: one quiet pulse, and a tap on phones */
+  if (!REDUCE.matches) { const mx = $('#mix'); mx.classList.add('landed'); setTimeout(() => mx.classList.remove('landed'), 700); }
+  if (TOUCH && navigator.vibrate) try { navigator.vibrate(12); } catch {}
 }
 function fail(m, msg) {
   const df = D[m.from], dt = D[m.to];
@@ -2263,7 +2271,7 @@ function setNow(t) {
   txt($('#nowTitle'), t ? nm.song || 'Loading title…' : T.nowIdle);
   $('#nowTitle').classList.toggle('idle', !t);
   txt($('#nowArtist'), t ? nm.artist : '');
-  if (nowU !== null && u !== nowU && !REDUCE.matches) $('#now').animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 480, easing: 'cubic-bezier(.23,1,.32,1)'});
+  if (nowU !== null && u !== nowU && !REDUCE.matches) $('#now').animate([{opacity: 0, transform: 'translateY(6px)', filter: 'blur(3px)'}, {opacity: 1, transform: 'none', filter: 'blur(0px)'}], {duration: 480, easing: 'cubic-bezier(.23,1,.32,1)'});
   nowU = u;
 }
 const takeover = () => S.set.view === 'takeover';
@@ -2277,6 +2285,22 @@ function togglePlay() {
   if (isPlaying(d)) safe(() => d.p.pauseVideo());
   else { safe(() => d.p.playVideo()); requestWake(); }
 }
+/* second-window stage: the host broadcasts what the room should see; the stage window only listens */
+const stageCh = 'BroadcastChannel' in window ? new BroadcastChannel('booth-stage') : null;
+let stagePostAt = 0;
+function postStage(force) {
+  if (!stageCh || STAGEPOP || GUEST) return;
+  const now = Date.now();
+  if (!force && now - stagePostAt < 250) return;
+  stagePostAt = now;
+  const d = live ? D[live] : null, ht = d && d.ready && d.t ? d.t : null;
+  const nm = ht ? names(ht) : null;
+  const up = (S.queue || []).slice(0, 3).map(t => { const n = names(t); return {song: n.song, artist: n.artist}; });
+  stageCh.postMessage({t: 'state', song: ht ? nm.song : '', artist: ht ? nm.artist : '',
+    cur: ht ? posOf(d) : 0, dur: ht ? (safe(() => d.p.getDuration()) || 0) : 0,
+    up, mixing: !!mixing, empty: !live && !(S.queue || []).length});
+}
+if (stageCh && !STAGEPOP && !GUEST) stageCh.onmessage = e => { if (e.data && e.data.t === 'hello') postStage(true); };
 function paint() {
   const P = {};
   for (const k of ['A', 'B']) {
@@ -2324,6 +2348,7 @@ function paint() {
     txt($('#stNextT'), n ? [nn.song || 'Loading title…', nn.artist].filter(Boolean).join('  ·  ') : '');
     $('#stProg').style.width = pct(hv);
   }
+  postStage();
 }
 function render() { renderDecks(); renderQueue(); renderHistory(); paint(); }
 
@@ -2341,8 +2366,16 @@ function toast(msg, action) {
     el.append(a);
   }
   el.classList.add('on'); clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('on'), action ? 8000 : 3800);
+  toast.left = action ? 8000 : 3800; toast.at = Date.now();
+  if (!document.hidden) toast.t = setTimeout(() => el.classList.remove('on'), toast.left);
 }
+/* a toast must not expire while the host looks at the other screen */
+document.addEventListener('visibilitychange', () => {
+  const el = $('#toast');
+  if (!el.classList.contains('on')) return;
+  if (document.hidden) { clearTimeout(toast.t); toast.left = Math.max(0, toast.left - (Date.now() - toast.at)); }
+  else { toast.at = Date.now(); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), Math.max(800, toast.left)); }
+});
 async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch { toast('The browser blocked copying. Try again after clicking the page.'); } }
 function twice(btn, label, fn) {
   if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; fn(); return; }
@@ -2356,6 +2389,8 @@ function toggleStage(on = !stage) {
   else { if (document.fullscreenElement) safe(() => document.exitFullscreen().catch(() => {})); $('#deckB').style.opacity = ''; }
   renderTheme(); paint();
 }
+/* the browser drops the wake lock when the tab hides; take it back on return */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stage) requestWake(); });
 /* host view or Take over: only classes change, so both players keep playing */
 let booted = false;
 function applyView(v) {
@@ -2381,6 +2416,10 @@ $('#stPP').addEventListener('click', togglePlay);
 $('#nowPP').addEventListener('click', togglePlay);
 $('#stExit').addEventListener('click', () => toggleStage(false));
 $('#stageBtn').addEventListener('click', () => toggleStage(true));
+$('#stagePopBtn').addEventListener('click', () => {
+  window.open(location.pathname + '#stage', 'boothstage', 'popup,width=1280,height=800');
+  toast('Drag the stage window to the TV. It follows this screen.');
+});
 $('#viewBtn').addEventListener('click', () => applyView(takeover() ? 'host' : 'takeover'));
 $('#menuBtn').addEventListener('click', () => openSheet(false));
 $('#sheetX').addEventListener('click', () => sheet.close());
@@ -2714,9 +2753,58 @@ $('#relayf').addEventListener('submit', e => {
   toast(S.set.relay ? 'Saved. The next party uses this relay.' : 'Saved. Guests use ntfy.sh.');
 });
 
+/* ---------- second-window stage: a read-only room view, fed by the host ---------- */
+function stageBoot() {
+  document.body.classList.add('xstage');
+  const st = document.createElement('style');
+  st.textContent = `
+    body.xstage{background:#000;color:#fff;overflow:hidden}
+    body.xstage header,body.xstage main,body.xstage .notes,body.xstage .toast,body.xstage dialog{display:none!important}
+    .xs{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(24px,5vw,72px);gap:var(--s3);background:radial-gradient(120% 90% at 50% 0%,#1a1a1c,#000 70%)}
+    .xs_now{font-size:clamp(28px,5.2vw,64px);font-weight:var(--w2);font-stretch:var(--wide);line-height:1.08;letter-spacing:-.02em;text-wrap:balance;transition:opacity .48s cubic-bezier(.23,1,.32,1),filter .48s cubic-bezier(.23,1,.32,1)}
+    .xs_art{color:#b9b9bd;font-size:clamp(15px,1.6vw,22px)}
+    .xs_bar{height:3px;background:#ffffff2e;border-radius:2px;overflow:hidden;margin-top:var(--s3)}
+    .xs_fill{height:100%;background:var(--go);width:0;transition:width .25s linear}
+    .xs_up{margin-top:var(--s4);display:grid;gap:var(--s2);font-size:clamp(14px,1.5vw,20px);color:#d8d8db}
+    .xs_up b{color:var(--go);font-weight:var(--w2);margin-right:var(--s3)}
+    .xs_empty{color:#8e8e93;font-size:clamp(15px,1.6vw,22px);margin-top:var(--s3)}
+    .xs_swap{opacity:0;filter:blur(3px)}
+  `;
+  document.head.append(st);
+  const root = document.createElement('div');
+  root.className = 'xs';
+  root.innerHTML = '<div class="xs_now" id="xsNow">Booth</div><div class="xs_art" id="xsArt"></div>' +
+    '<div class="xs_bar"><div class="xs_fill" id="xsFill"></div></div>' +
+    '<div class="xs_up" id="xsUp"></div><div class="xs_empty" id="xsEmpty" hidden></div>';
+  document.body.append(root);
+  let wake = null;
+  const grabWake = async () => { try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch {} };
+  grabWake();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) grabWake(); });
+  const show = s => {
+    const now = $('#xsNow'), label = s.song || 'Booth';
+    if (now.textContent !== label) {
+      now.classList.add('xs_swap');
+      setTimeout(() => { now.textContent = label; $('#xsArt').textContent = s.artist || ''; now.classList.remove('xs_swap'); }, REDUCE.matches ? 0 : 240);
+    } else $('#xsArt').textContent = s.artist || '';
+    $('#xsFill').style.width = s.dur ? Math.min(100, s.cur / s.dur * 100).toFixed(2) + '%' : '0';
+    $('#xsUp').innerHTML = (s.up || []).map((t, i) => '<div><b>' + (i + 1) + '</b>' + esc(t.song || 'Loading title…') +
+      (t.artist ? ' <span style="color:#8e8e93">· ' + esc(t.artist) + '</span>' : '') + '</div>').join('');
+    const empty = $('#xsEmpty');
+    empty.hidden = !s.empty;
+    if (s.empty) empty.textContent = s.mixing ? 'Mixing…' : 'Queue is empty. The music stops after this song.';
+  };
+  if ('BroadcastChannel' in window) {
+    const ch = new BroadcastChannel('booth-stage');
+    ch.onmessage = e => { if (e.data && e.data.t === 'state') show(e.data); };
+    ch.postMessage({t: 'hello'});
+  } else show({song: 'Booth', artist: 'Open this window from the host page', up: [], empty: true});
+}
+
 /* ---------- boot ---------- */
 renderTheme();
-if (GUEST) guestBoot();
+if (STAGEPOP) stageBoot();
+else if (GUEST) guestBoot();
 else {
 $('#skipNext').textContent = T.skipNext[0]; $('#skipNext').title = T.skipNext[1];
 $('#auto').checked = S.set.auto; $('#len').value = S.set.len; $('#master').value = S.set.master;
