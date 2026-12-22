@@ -1064,7 +1064,7 @@ const fader = $('#fader'), sheet = $('#sheet'), invite = $('#invite');
 const faderVal = () => +fader.value / 1000;
 const setFader = x => { fader.value = Math.round(Math.max(0, Math.min(1, x)) * 1000); };
 /* during a YouTube ad the player says "unstarted" while its clock runs */
-const adOn = d => d.st === -1 && performance.now() - d.ad < 4000;
+const adOn = d => d.st === -1 && performance.now() - d.ad < 10000;
 const awayOf = () => live === 'A' ? faderVal() : 1 - faderVal();
 
 function applyVol() {
@@ -1089,11 +1089,12 @@ function checkVol() {
   } else d.drift = 0;
 }
 
+const anew = d => { d.st = d.clock = -1; d.ad = -1e9; d.run = 0; d.rev = null; };
 function cueDeck(k, t) {
-  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0; d.pos = d.seen = cueOf(t).start || 0; d.rev = null;
+  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0; d.pos = d.seen = cueOf(t).start || 0;
   if (!d.ready) return;
   refreshVol(d);
-  d.loaded = t.id; d.st = -1;
+  d.loaded = t.id; anew(d);
   try { d.p.cueVideoById({videoId: t.id, startSeconds: cueOf(t).start || 0}); } catch {}
 }
 function startDeck(k) {
@@ -1110,7 +1111,7 @@ function stopDeck(k) { const d = D[k]; try { d.p.pauseVideo(); d.p.setPlaybackRa
 const posOf = d => adOn(d) ? d.seen : d.k !== live && !isPlaying(d) ? d.pos : safe(() => d.p.getCurrentTime()) || 0;
 function seekDeck(k, s) {
   const d = D[k];
-  if (k === live || isPlaying(d)) safe(() => d.p.seekTo(s, true));
+  if (k === live || isPlaying(d)) { d.seen = s; d.rev = null; safe(() => d.p.seekTo(s, true)); }
   else { d.pos = s; safe(() => d.p.cueVideoById({videoId: d.t.id, startSeconds: s})); } // seekTo would start a cued video
 }
 /* Preview: the waiting deck plays at full volume and the live deck drops to 30% */
@@ -1132,32 +1133,34 @@ function redoMix() {
   const r = pin = last, df = D[r.from], at = cueOf(r.ft).out || r.at;
   stopDeck(r.to); cueDeck(r.to, r.tt);
   live = r.from; df.t = {...r.ft, re: 1}; df.ignoreOut = false; df.gain = 1; df.loaded = r.ft.id; // re: already in history
-  refreshVol(df); safe(() => df.p.loadVideoById({videoId: r.ft.id, startSeconds: Math.max(0, at - 15)}));
+  anew(df); df.pos = df.seen = Math.max(0, at - 15);
+  refreshVol(df); safe(() => df.p.loadVideoById({videoId: r.ft.id, startSeconds: df.pos}));
   setFader(live === 'A' ? 0 : 1); requestWake(); render();
 }
 
 /* automatic picks: when nothing a person added is waiting, add one at the end so the standby deck can cue it */
-const bad = new Set(), passed = new Set();
+const bad = new Set(), passed = new Set(), slow = new Set(); // slow: didn't start this time
 function pickAuto() {
   if (S.set.fill === 'off') return null;
   const busy = new Set([...S.queue.map(t => t.id), D.A.t && D.A.t.id, D.B.t && D.B.t.id, mixing && mixing.t && mixing.t.id]);
   const last = new Map();
   for (const h of S.history) if (!last.has(h.id)) last.set(h.id, h.at || 0); // history is newest first
   const recent = new Set([...last.keys()].slice(0, 2));
-  const ok = (id, strict) => VALID.test(id || '') && !busy.has(id) && !bad.has(id) && !passed.has(id) && !(strict && recent.has(id));
+  const ok = (id, strict) => VALID.test(id || '') && !busy.has(id) && !bad.has(id) && !slow.has(id) && !passed.has(id) && !(strict && recent.has(id));
   const rank = (ids, strict) => ids.filter(id => ok(id, strict)).sort((a, b) => (last.get(a) || 0) - (last.get(b) || 0))[0];
   const shared = party.room ? [...party.crates].sort((a, b) => a.n - b.n).map(c => c.ids) : []; // guests' playlists first, the one used least leading
   const pools = shared.concat(S.set.fill === 'list' ? [S.set.fillIds, [...last.keys()]] : [[...last.keys()]]);
   /* avoid the last two played; with a short history, anything but what is playing beats silence */
   const pick = () => { for (const strict of [true, false]) for (const ids of pools) { const id = rank(ids, strict); if (id) return id; } return null; };
   let id = pick();
+  if (!id && slow.size) { slow.clear(); id = pick(); }
   /* removed picks stay out until nothing else is left; then all come back but the one removed last, so a removal never bounces straight back */
   if (!id && passed.size > 1) { const lastOut = [...passed].pop(); passed.clear(); passed.add(lastOut); id = pick(); }
   return id;
 }
 function fill() {
   const before = S.queue.length; let seen = false;
-  S.queue.forEach(t => { if (t.auto && t.err) bad.add(t.id); });
+  S.queue.forEach(t => { if (t.auto && t.err) (t.err === 'start' ? slow : bad).add(t.id); });
   S.queue = S.queue.filter(t => !t.auto || (!t.err && S.set.fill !== 'off' && !seen && (seen = true)));
   let changed = S.queue.length !== before;
   if (live && !S.queue.some(t => !t.err)) {
@@ -1218,9 +1221,9 @@ function mixNow(key) {
   let t = dt.t && !dt.t.err ? dt.t : null;
   if (!t) { t = nextUp(); if (!t) { toast('Queue is empty. Paste a link to add a song.'); return; } cueDeck(to, t); }
   const st = STYLES[key], now = performance.now();
-  mixing = {from, to, t, key, st, at: safe(() => D[from].p.getCurrentTime()) || 0, dur: lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
+  mixing = {from, to, t, key, st, at: safe(() => D[from].p.getCurrentTime()) || 0, dur: lenOf(st), phase: st.kind === 'overlap' ? 'wait' : 'run', was: isPlaying(D[from]), p0: st.kind === 'overlap' ? Math.min(awayOf(), .95) : 0, t0: now, deadline: now + 9000, rate: 1};
   removeFromQueue(t.u);
-  if (st.kind === 'overlap' && (was || (dt.st !== 1 && dt.st !== 3))) { dt.gain = 0; startDeck(to); } // after Preview, dt.st still says playing
+  if (st.kind === 'overlap' && (was || (dt.st !== 1 && dt.st !== 3 && !adOn(dt)))) { dt.gain = 0; startDeck(to); } // after Preview, dt.st still says playing
   requestWake(); render();
 }
 function startFirst() {
@@ -1240,9 +1243,9 @@ function land() {
 function stepMix(now) {
   const m = mixing, df = D[m.from], dt = D[m.to];
   if (m.phase === 'wait' || m.phase === 'land') {
-    if (adOn(dt)) { m.deadline = now + 9000; if (m.phase === 'wait' && !isPlaying(df)) { finish(); return; } } // the ad ends by itself. With no song under it, it takes the room
+    if (adOn(dt)) { m.deadline = now + 9000; if (!isPlaying(df)) { finish(); return; } } // the ad ends by itself. With no song under it, it takes the room
     if (dt.st === 1) { if (m.phase === 'land') finish(); else { m.phase = 'run'; m.t0 = now; } }
-    else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. ${isPlaying(df) || df.st === 2 ? 'Press Mix to start it by hand.' : 'Trying the next song.'}`);
+    else if (now > m.deadline + (dt.st === 3 ? 21000 : 0)) fail(m, `Couldn’t start “${short(m.t)}”. ${isPlaying(df) || df.st === 2 ? 'Press Mix to start it by hand.' : 'Trying the next song.'}`);
     return;
   }
   const span = Math.max(.05, m.dur * (1 - m.p0));
@@ -1283,37 +1286,39 @@ function finish() {
 }
 function fail(m, msg) {
   const df = D[m.from], dt = D[m.to];
-  mixing = null; pin = null; misses++; if (!isPlaying(df) && df.st !== 2) quietAt = -1e9;
+  mixing = null; pin = null; if (!m.t || !m.t.err || m.t.err === 'start') misses++; if (!isPlaying(df) && df.st !== 2) quietAt = -1e9;
   try { df.p.setPlaybackRate(1); } catch {}
-  if (df.t && !df.t.err && df.st !== 1 && df.st !== 0) { try { df.p.playVideo(); } catch {} }
+  if (df.t && !df.t.err && df.st !== 1 && df.st !== 0 && (df.st !== 2 || m.was)) { try { df.p.playVideo(); } catch {} }
   df.gain = 1; dt.gain = 0; applyVol(); stopDeck(m.to);
   if (m.t) { m.t.err = m.t.err || 'start'; if (!S.queue.some(q => q.u === m.t.u)) S.queue.unshift(m.t); }
   dt.t = null; dt.loaded = null; setFader(live === 'A' ? 0 : 1);
   toast(msg); save(); syncStandby(); render();
 }
+const endless = d => !!safe(() => d.p.getVideoData().isLive);
 function mixPoint(d) {
   const dur = safe(() => d.p.getDuration()) || 0;
   const st = STYLES[styleNow()];
   const out = !d.ignoreOut && (cueOf(d.t).out || (pin && d.k === pin.from && pin.at));
-  return {dur, at: out || Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
+  return {dur, at: out || endless(d) ? out || Infinity : Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
 }
 /* the party never goes silent: a song that stops by itself starts again where it was, and if it can't, the next one plays */
 let misses = 0, holdTill = 0, quietAt = 0, awakeAt = Date.now(), adNote = false;
 function revive(d) {
   if (d.rev !== null && d.seen - d.rev < 10) return false; // it already came back once and got no further
-  d.rev = d.seen; d.st = -1; quietAt = performance.now(); refreshVol(d);
-  safe(() => d.p.loadVideoById({videoId: d.t.id, startSeconds: d.seen})); return true;
+  anew(d); d.rev = d.seen; d.loaded = d.t.id; quietAt = performance.now(); refreshVol(d);
+  safe(() => d.p.loadVideoById(endless(d) ? {videoId: d.t.id} : {videoId: d.t.id, startSeconds: d.seen})); return true;
 }
 function watch(now) {
   const t = Date.now(); if (t - awakeAt > 30000) remeet(); awakeAt = t; // the laptop slept
   for (const d of [D.A, D.B]) {
     const at = d.ready && d.t && d.st === -1 ? safe(() => d.p.getCurrentTime()) || 0 : -1;
-    if (at !== d.clock) { d.run = d.clock >= 0 && at > d.clock && at - d.clock < 3 ? d.run + 1 : 0; d.clock = at; if (d.run > 1) { const seen = adOn(d); d.ad = now; if (!seen) renderDecks(); } }
+    if (at !== d.clock) { d.run = d.clock >= 0 && at > d.clock && at - d.clock < 3 ? d.run + 1 : 0; d.clock = at; if (d.run > 1) d.ad = now; }
+    if (adOn(d) !== !!d.wasAd) { d.wasAd = adOn(d); renderDecks(); }
   }
-  const d = live && D[live], ad = !!live && adOn(mixing ? D[mixing.to] : d);
+  const d = live && D[live], ad = !!live && (adOn(D.A) || adOn(D.B));
   if (ad !== adNote) { adNote = ad; setNote('ad', ad ? T.ad.host : null, 'info'); }
   if (!d || !d.t || mixing || dragging || scrub || peek) { quietAt = now; return; }
-  if (d.st === 1) { d.seen = safe(() => d.p.getCurrentTime()) || d.seen; misses = 0; if (NOTES.has('dead')) setNote('dead', null); }
+  if (d.st === 1) { d.seen = safe(() => d.p.getCurrentTime()) || d.seen; misses = 0; if (d.t.err === 'start') delete d.t.err; if (NOTES.has('dead')) setNote('dead', null); }
   const n = nextUp(), blocked = d.t.err && d.t.err !== 'start';
   if (d.st === 1 || d.st === 2 || adOn(d) || (!n && (d.st === 0 || blocked) && !S.queue.some(t => t.err === 'start'))) { quietAt = now; return; }
   if (now - quietAt < (d.st === 3 ? 30000 : 10000) || now < holdTill) return;
@@ -1322,8 +1327,8 @@ function watch(now) {
   if (misses < 3 && n) { if (d.st !== 0) d.t.err = d.t.err || 'start'; mixNow('cut'); return; }
   /* three in a row: it is the connection, not the songs */
   misses = 0; holdTill = now + 20000; d.rev = null; if (d.t.err === 'start') delete d.t.err;
-  S.queue.forEach(t => { if (t.err === 'start') delete t.err; });
-  setNote('dead', '<b>YouTube isn’t playing right now.</b> Check the internet connection. Booth tries again every 20 seconds.'); save(); renderQueue();
+  S.queue.forEach(t => { if (t.err === 'start') delete t.err; }); slow.clear();
+  setNote('dead', '<b>YouTube isn’t playing right now.</b> Check the internet connection. Booth tries again every 20 seconds.'); save(); renderQueue(); syncStandby();
 }
 /* a drag on a progress line: {bar, k, dur, f, id}; Auto-mix waits until it ends */
 let scrub = null;
@@ -1419,11 +1424,14 @@ function errText(code, t) {
 function onErr(k, code) {
   const d = D[k], t = d.t;
   if (code === 153) { setNote('ref', '<b>YouTube refused to play here (error 153).</b> Open Booth from a normal web address so the browser sends a referrer.'); return; }
-  if (code === 5 && k === live && !mixing && t && revive(d)) return; // the stream broke, not the song
-  if (t) { t.err = code; bad.add(t.id); }
+  if (code === 5 && k === live && !mixing && t) { // the stream broke, not the song
+    if (d.st === 2) { d.loaded = null; return; } // paused: Play loads it again
+    if (revive(d)) return;
+  }
+  if (t) { t.err = code === 5 ? 'start' : code; if (code !== 5) bad.add(t.id); }
   const msg = errText(code, t);
   if (mixing && mixing.to === k) { fail(mixing, msg + ' Skipped it.'); return; }
-  if (k === live) { toast(msg); save(); if (nextUp()) mixNow('cut'); else render(); return; }
+  if (k === live) { toast(msg); save(); if (nextUp() && (code !== 5 || (misses < 3 && performance.now() > holdTill))) mixNow('cut'); else render(); return; }
   d.t = null; d.loaded = null; toast(msg + ' Skipped it.'); save(); renderQueue(); syncStandby();
 }
 window.onYouTubeIframeAPIReady = initPlayers;
@@ -2080,19 +2088,19 @@ async function unsign(ch, text) {
    What follows goes over the direct line, where both sides prove who they are */
 const MEET = 'wss://0.peerjs.com/peerjs?key=peerjs';
 const Meet = () => {
-  let ws = null;
+  let ws = null, here = null;
   return {
     meet: true,
-    ready: () => !!ws && ws.readyState === 1,
+    ready: () => !!ws && ws === here && ws.readyState === 1,
     send(type, dst, payload) { if (!ws || ws.readyState !== 1) throw new Error('offline'); ws.send(JSON.stringify({type, dst, payload})); },
     join(id, tok, onMsg, onState) {
       let dead = false, taken = false, wait = 1500, tm = 0;
       const go = () => {
         tm = 0; let beat, at = Date.now(); const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
         let up = setTimeout(() => { w.onclose(); w.close(); }, 8000); // a connection that hangs starts over
-        const ok = () => { clearTimeout(up); if (ws === w && w.readyState === 1) { wait = 1500; onState('ok'); } };
-        w.onopen = () => { clearTimeout(up); up = setTimeout(ok, 1500); beat = setInterval(() => { if (Date.now() - at > 45000) { w.onclose(); w.close(); return; } at = Date.now(); safe(() => w.send('{"type":"HEARTBEAT"}')); }, 15000); }; // after a quick reload the server gives the place back without a word, and after a sleep a dead line still looks open
-        w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else if (m.type === 'ID-TAKEN') taken = true; else onMsg(m); };
+        const ok = () => { clearTimeout(up); if (ws === w && w.readyState === 1) { wait = 1500; here = w; onState('ok'); } };
+        w.onopen = () => { clearTimeout(up); up = setTimeout(ok, 1500); beat = setInterval(() => { if (Date.now() - at > 90000) { w.onclose(); w.close(); return; } at = Date.now(); safe(() => w.send('{"type":"HEARTBEAT"}')); }, 15000); }; // after a quick reload the server gives the place back without a word, and after a sleep a dead line still looks open. A hidden tab's timer may run once a minute
+        w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else if (m.type === 'ID-TAKEN') { taken = true; w.onclose(); w.close(); } else onMsg(m); };
         w.onclose = () => { clearTimeout(up); clearInterval(beat); if (ws !== w || dead) return; ws = null; onState(taken ? 'taken' : 'down'); taken = false; tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
       };
       const rest = () => { clearTimeout(tm); tm = 0; const w = ws; ws = null; if (w) w.close(); };
@@ -2103,7 +2111,7 @@ const Meet = () => {
 };
 /* each end's certificate fingerprint, ours first. Signed by both sides, it ties a proof to this one line.
    A second fingerprint or a second part in the offer or answer could hide somebody in between, so then there is no line */
-const oneCert = d => { const f = new Set((d.sdp.match(/^a=fingerprint:.*$/gim) || []).map(x => x.slice(14).trim().toLowerCase())); return f.size === 1 && d.sdp.match(/^m=/gm).length === 1 ? [...f][0] : ''; };
+const oneCert = d => { if (!d) return ''; const f = new Set((d.sdp.match(/^a=fingerprint:.*$/gim) || []).map(x => x.slice(14).trim().toLowerCase())); return f.size === 1 && (d.sdp.match(/^m=/gm) || []).length === 1 ? [...f][0] : ''; };
 const prints = pc => { const f = [pc.localDescription, pc.remoteDescription].map(oneCert); return f[0] && f[1] ? f : null; };
 const proves = (m, fp) => !!(m && fp && String(m.d.fp) === [fp[1], fp[0]].join());
 
@@ -2167,9 +2175,10 @@ async function connectParty() {
   aside = false;
   try {
     const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
-    P = {ch: await channel(party.room), priv, pub: party.pub, relay: relayBase() ? Relay(relayBase()) : Meet()};
+    const ch = await channel(party.room), tok = b32(await sha('booth/t/' + party.jwk.d)).slice(0, 16); if (!party.room) { unclaim(); return; } // closed while waiting
+    P = {ch, priv, pub: party.pub, relay: relayBase() ? Relay(relayBase()) : Meet()};
     relaySt = 'wait'; renderInvite(); const p = P;
-    P.sub = P.relay.meet ? P.relay.join(P.ch.tq, b32(await sha('booth/t/' + party.jwk.d)).slice(0, 16), m => onMeet(p, m), setRelay) : P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
+    P.sub = P.relay.meet ? P.relay.join(P.ch.tq, tok, m => onMeet(p, m), setRelay) : P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
     lastPub = ''; publishSoon(500);
   } catch { party.room = ''; saveParty(); P = null; unclaim(); renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
 }
@@ -2567,7 +2576,7 @@ async function gConnect() {
   let over = false, sure = !meet, off, line = Promise.resolve();
   const end = me.end = () => {
     if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; if (me.answered && !sure) gStuck = true; if (meet && !sure && !me.answered) gLone++;
-    safe(() => pc.close()); gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
+    safe(() => pc.close()); if (!document.hidden) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
   };
   const ready = () => { clearTimeout(off); gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
   const take = async text => {
@@ -2579,7 +2588,7 @@ async function gConnect() {
     if (gDc !== dc) { gDc = dc; renderGuest(); }
     const d = safe(() => JSON.parse(text)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
   };
-  dc.onopen = async () => { if (!meet) return ready(); const yes = await signed(gMe, JSON.stringify({v: 1, fp: prints(pc)})); safe(() => dc.send(yes)); };
+  dc.onopen = async () => { if (!meet) return ready(); const fp = prints(pc); if (!fp) return end(); const yes = await signed(gMe, JSON.stringify({v: 1, fp})); safe(() => dc.send(yes)); };
   dc.onclose = end;
   dc.onmessage = e => { line = line.then(() => take(e.data)).catch(() => {}); };
   pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) end(); else if (pc.connectionState === 'disconnected') off = setTimeout(end, 5000); };
@@ -2729,8 +2738,8 @@ function renderGuest() {
     : gStuck ? 'This phone can’t reach the host’s laptop. Join the same Wi-Fi as the laptop. Trying again…'
     : gConn === 'down' ? 'Can’t reach the party right now. Trying again…'
     : lost ? 'Can’t find this party. It may have ended, or the link is incomplete.'
-    : GS.st === 'paused' ? 'The host has paused requests for now.'
     : GS.q && gRelay.meet && !gNear() ? (gLone > 3 ? 'The host’s laptop isn’t answering. It may be asleep, or the party is over. Trying again…' : 'Reconnecting…')
+    : GS.st === 'paused' ? 'The host has paused requests for now.'
     : GS.q ? `You can have ${GS.l} song${GS.l === 1 ? '' : 's'} waiting at a time${waiting ? `. You have ${waiting}.` : '.'}` : 'Connecting…');
 }
 async function guestAdd(text) {
@@ -2834,7 +2843,7 @@ if (GUEST) {
   $('#gUp').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) vote(b.dataset.v); });
   document.addEventListener('visibilitychange', () => {
     if (!gSub || GS.st === 'closed') return;
-    if (document.hidden) { if (gRelay.meet && !gNear()) gSub.rest(); return; }
+    if (document.hidden) { if (gRelay.meet && !gNear()) { if (gRtc) gRtc.end(); gSub.rest(); } return; }
     gTry = gNext = gLone = 0; gProbe(); if (gLamp) requestWake(); if (!gRtc) gSub.wake(gRelay.meet); renderGuest(); gConnect();
   });
 }
@@ -2932,7 +2941,7 @@ function mixSubText() {
   if (mixing && adOn(D[mixing.to])) return T.mixSub.ad;
   if (d && !mixing && (S.set.auto || pin) && d.st === 1 && comingUp()) {
     const {dur, at} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
-    if (dur > 8) return T.mixSub.auto(fmt(at - cur));
+    if (dur > 8 && at < Infinity) return T.mixSub.auto(fmt(at - cur));
   }
   return TOUCH ? '' : T.mixSub.key;
 }
@@ -2960,13 +2969,13 @@ function setNow(t) {
 const takeover = () => S.set.view === 'takeover';
 /* pause works on the live song only; scrub works on the live and the waiting deck; neither works during a mix */
 const isPlaying = d => d.st === 1 || d.st === 3;
-const canPlayPause = () => !!(live && D[live].t && D[live].ready && !mixing);
-const canScrub = k => !!(k && (live === k || standbyKey() === k) && D[k].t && D[k].ready && !mixing);
+const canPlayPause = () => !!(live && D[live].t && D[live].ready && !mixing && !adOn(D[live]));
+const canScrub = k => !!(k && (live === k || standbyKey() === k) && D[k].t && D[k].ready && !mixing && !adOn(D[k]));
 function togglePlay() {
   if (!canPlayPause()) return;
   const d = D[live];
   if (isPlaying(d)) safe(() => d.p.pauseVideo());
-  else { safe(() => d.p.playVideo()); requestWake(); }
+  else { if (!d.loaded) { d.rev = null; revive(d); } else safe(() => d.p.playVideo()); requestWake(); }
 }
 /* second-window stage: the host broadcasts what the room should see; the stage window only listens.
    The id ties a stage to the tab that opened it, and survives a reload of that tab */
@@ -3123,7 +3132,8 @@ function twice(btn, label, fn) {
   btn.dataset.orig = btn.textContent; btn.dataset.armed = '1'; btn.textContent = label;
   setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; } }, 3000);
 }
-async function requestWake() { try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); if (GUEST && !gLamp) wake.release(); } } catch {} }
+let waking = false;
+async function requestWake() { if (wake || waking || !('wakeLock' in navigator)) return; waking = true; try { const w = wake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (wake === w) wake = null; }); if (GUEST && !gLamp) w.release().catch(() => {}); } catch {} waking = false; }
 function toggleStage(on = !stage) {
   stage = on; document.body.classList.toggle('stage', on);
   if (on) { safe(() => document.documentElement.requestFullscreen().catch(() => {})); requestWake(); }
