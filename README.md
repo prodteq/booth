@@ -32,14 +32,15 @@ Then open http://localhost:8000/booth.html in Chrome. Opening the file directly 
 3. From `search/`, run `npx wrangler deploy`, then `npx wrangler secret put YT_KEY`.
 4. In `booth.html`, set `FINDER` to the address of the Worker.
 
-YouTube gives a project 100 searches a day. The server asks each question once, keeps the answer for 29 days and lists known songs while people type. When the searches are used up, known songs still come up and links still work. `npm test` runs the server on your computer with a stand-in for YouTube.
+YouTube gives a project 100 searches a day. The server asks each question once, keeps the answer for four weeks and lists known songs while people type. When the searches are used up, known songs still come up and YouTube links still work. `npm test` runs the server on your computer with a stand-in for YouTube.
 
 ## Privacy
 
 - Booth uses YouTube API Services. [YouTube's terms](https://www.youtube.com/t/terms) and [Google's privacy policy](https://policies.google.com/privacy) apply.
-- What you type in the search field goes to YouTube for suggestions, and to Booth's search server if there is one.
-- The search server keeps the words and the songs it found for 29 days. It does not keep who asked. To share the day's searches fairly, it counts them per network under a code that it deletes within two days.
-- Names, songs and votes go from the guest's phone to the host's browser, which shows them to the party.
+- What you type in the search field goes to YouTube for suggestions, and to Booth's search server if there is one. The server also uses your country, to show what is popular there.
+- The search server keeps the words and the songs it found for up to 29 days after it last asked YouTube. It does not keep who asked. To share the day's searches fairly, it counts them per network under a code that it deletes after about two days.
+- When you paste a link, Booth asks Spotify, Apple, YouTube or noembed.com for the song's name.
+- Names, songs and votes go from the guest's phone to the host's browser, which shows them to the party. PeerJS's public server introduces the two, or the `ntfy` server that the host sets.
 
 ## Limits
 
