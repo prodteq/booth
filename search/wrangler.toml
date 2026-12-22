@@ -10,7 +10,7 @@ enabled = false
 [vars]
 BOOTH_ORIGINS = "https://siddharthachaturvedi.github.io"
 SEARCHES_A_DAY = "95"
-SEARCHES_A_HOME = "60"
+SEARCHES_A_HOME = "40"
 
 [[durable_objects.bindings]]
 name = "FINDER"

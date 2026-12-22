@@ -4,8 +4,8 @@
    GET /songs                the music chart of the visitor's country */
 import {DurableObject} from 'cloudflare:workers';
 
-const DAY = 864e5, KEEP = 29 * DAY; // YouTube lets an app keep results for 30 days
-const CHART = 'US', words = s => String(s).normalize('NFD').replace(/[\u0300-\u036f'’`]/g, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+const DAY = 864e5, KEEP = 28 * DAY; // YouTube lets an app keep results for 30 days; the clean-up runs once a day
+const CHART = 'US', words = s => s.normalize('NFD').replace(/[\u0300-\u036f'’`]/g, '').normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(w => /[\p{L}\p{N}]/u.test(w)).join(' ');
 const today = () => new Date().toLocaleDateString('en-CA', {timeZone: 'America/Los_Angeles'}); // YouTube's day starts at midnight there
 
 export default {
@@ -14,22 +14,26 @@ export default {
     if (request.method !== 'GET' || url.pathname !== '/songs') return new Response('Not found', {status: 404});
     if (!env.BOOTH_ORIGINS.split(',').includes(origin)) return new Response('Origin denied', {status: 403});
     const q = (url.searchParams.get('q') || '').slice(0, 80);
-    const body = await env.FINDER.getByName('all').find(q, url.searchParams.has('now'), await visitor(request, env), request.cf?.country || CHART);
-    return Response.json(body, {headers: {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': 'no-store'}});
+    const now = url.searchParams.has('now');
+    const body = await env.FINDER.getByName('all').find(q.trim(), now, await visitor(request, env), request.cf?.country || CHART);
+    return Response.json(body, {headers: {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Cache-Control': now || body.why ? 'no-store' : 'private, max-age=3600'}});
   }
 };
 
 /* a name for one home or phone that means nothing the next day: the key salts it, and the address is not kept */
 async function visitor(request, env) {
-  const ip = request.headers.get('CF-Connecting-IP') || '', net = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([env.YT_KEY, today(), net].join()));
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([env.YT_KEY, today(), ip.includes(':') ? home(ip) : ip].join()));
   return [...new Uint8Array(hash).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
+
+/* the first half of an IPv6 address is the home, the second half the device. "::" stands for as many zeros as fit */
+const home = ip => { const [a, b] = ip.split('::').map(s => s ? s.split(':') : []); return [...a, ...Array(b ? 8 - a.length - b.length : 0).fill('0'), ...b || []].slice(0, 4).join(':'); };
 
 export class Finder extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql; this.asking = new Map();
+    this.sql = ctx.storage.sql; this.asking = new Map(); this.rest = 0;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS songs (n INTEGER PRIMARY KEY, id TEXT UNIQUE, title TEXT, artist TEXT, secs INTEGER, at INTEGER);
       CREATE VIRTUAL TABLE IF NOT EXISTS heard USING fts5(t);
       CREATE TABLE IF NOT EXISTS asks (q TEXT PRIMARY KEY, at INTEGER, ids TEXT);
@@ -37,26 +41,25 @@ export class Finder extends DurableObject {
   }
 
   find(raw, now, who, country) {
-    const q = words(raw);
-    if (!q) return this.once('#' + country, () => this.chart(country));
-    const songs = this.saved(q, KEEP);
+    if (!raw) return this.once('#' + country, () => this.chart(country));
+    const q = words(raw) || raw, songs = this.saved(q, KEEP); // a name can be "???"
     if (songs) return {songs};
-    return now ? {songs: this.known(q)} : this.once(q, () => this.search(q, raw, who));
+    if (now) return {songs: this.known(q)};
+    const why = !this.asking.has(q) && this.spend(who);
+    return why ? {songs: this.known(q), why} : this.once(q, () => this.search(q, raw));
   }
 
   /* two phones with the same question wait for one answer */
   once(q, ask) {
-    if (!this.asking.has(q)) this.asking.set(q, this.wake().then(ask).finally(() => this.asking.delete(q)));
+    if (!this.asking.has(q)) this.asking.set(q, ask().finally(() => { this.asking.delete(q); return this.wake(); }));
     return this.asking.get(q);
   }
 
-  async search(q, raw, who) {
-    const why = this.spend(who);
-    if (why) return {songs: this.known(q), why};
+  async search(q, raw) {
     try {
       const found = await this.youtube('search', {part: 'id', type: 'video', videoEmbeddable: 'true', maxResults: 12, q: raw});
       const ids = (found.items || []).map(x => x.id?.videoId).filter(Boolean);
-      await this.keep(q, ids.length ? await this.youtube('videos', {part: 'snippet,contentDetails,status', id: ids.join()}) : {});
+      this.keep(q, ids.length ? await this.youtube('videos', {part: 'snippet,contentDetails,status', id: ids.join()}) : {});
       return {songs: this.saved(q, KEEP)};
     } catch (e) {
       if (e.reason === 'quotaExceeded') this.count('youtube', 1000);
@@ -70,11 +73,12 @@ export class Finder extends DurableObject {
     const q = '#' + country, songs = this.saved(q, DAY);
     if (songs) return {songs};
     if (!this.env.YT_KEY) return {songs: [], why: 'off'};
+    if (Date.now() < this.rest) return {songs: this.saved(q, KEEP) || this.saved('#' + CHART, KEEP) || [], why: 'down'};
     try {
-      await this.keep(q, await this.youtube('videos', {part: 'snippet,contentDetails,status', chart: 'mostPopular', videoCategoryId: '10', regionCode: country, maxResults: 50}));
+      this.keep(q, await this.youtube('videos', {part: 'snippet,contentDetails,status', chart: 'mostPopular', videoCategoryId: '10', regionCode: country, maxResults: 50}));
     } catch (e) {
       console.error('chart', country, e.message, e.reason || '');
-      if (country === CHART) return {songs: this.saved(q, KEEP) || [], why: 'down'};
+      if (country === CHART || !/region|chart/i.test(e.reason)) { this.rest = Date.now() + 6e4; return this.chart(country); }
       const other = await this.once('#' + CHART, () => this.chart(CHART));
       if (!other.why) this.sql.exec('INSERT OR REPLACE INTO asks VALUES (?, ?, ?)', q, Date.now(), JSON.stringify(other.songs.map(s => s.id))); // not every country has a chart
       return other;
@@ -99,7 +103,7 @@ export class Finder extends DurableObject {
   }
   count(who, n) { this.sql.exec('INSERT INTO spent VALUES (?, ?, ?) ON CONFLICT (day, who) DO UPDATE SET n = n + excluded.n', today(), who, n); }
 
-  async keep(q, found) {
+  keep(q, found) { this.ctx.storage.transactionSync(() => {
     const at = Date.now(), ids = [];
     for (const v of found.items || []) {
       if (v.status?.embeddable === false || v.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') continue; // neither plays outside YouTube
@@ -109,16 +113,18 @@ export class Finder extends DurableObject {
       this.sql.exec('INSERT OR REPLACE INTO heard (rowid, t) VALUES (?, ?)', n, words(title + ' ' + artist));
       ids.push(v.id);
     }
-    this.sql.exec('INSERT OR REPLACE INTO asks VALUES (?, ?, ?)', q, at, JSON.stringify(ids));
-  }
+    this.sql.exec('INSERT OR REPLACE INTO asks VALUES (?, ?, ?)', q, at, JSON.stringify(ids.slice(0, 12)));
+  }); }
 
   saved(q, age) {
     const [ask] = this.sql.exec('SELECT ids FROM asks WHERE q = ? AND at > ?', q, Date.now() - age);
     return ask && JSON.parse(ask.ids).flatMap(id => [...this.sql.exec('SELECT id, title, artist, secs FROM songs WHERE id = ?', id)]);
   }
   known(q) {
-    const match = q.split(' ').slice(0, 8).map(w => `"${w}"*`).join(' ');
-    return [...this.sql.exec(`SELECT id, title, artist, secs FROM heard JOIN songs ON songs.n = heard.rowid WHERE heard MATCH ? AND at > ? ORDER BY artist LIKE '%vevo' OR artist LIKE '% - topic' DESC, rank LIMIT 8`, match, Date.now() - KEEP)];
+    if (q.length < 2 || !words(q)) return [];
+    const match = q.split(' ').slice(0, 8).map(w => `"${w}"*`).join(' '); // 40 at most, before the join: one letter can match thousands, and the free plan counts each row
+    return [...this.sql.exec(`WITH hits AS (SELECT rowid AS n, rank AS r FROM heard WHERE heard MATCH ? ORDER BY rank LIMIT 40) SELECT id, title, artist, secs FROM hits JOIN songs USING (n)
+      WHERE at > ? ORDER BY artist LIKE '%vevo' OR artist LIKE '% - topic' DESC, r LIMIT 8`, match, Date.now() - KEEP)];
   }
 
   /* once a day it forgets what is too old */
@@ -129,7 +135,7 @@ export class Finder extends DurableObject {
     this.sql.exec('DELETE FROM songs WHERE at <= ?', old);
     this.sql.exec('DELETE FROM asks WHERE at <= ?', old);
     this.sql.exec('DELETE FROM spent WHERE day <> ?', today());
-    if (this.sql.exec('SELECT (SELECT COUNT(*) FROM asks) + (SELECT COUNT(*) FROM spent) AS n').one().n) await this.wake();
+    if (this.sql.exec('SELECT EXISTS (SELECT 1 FROM songs) + EXISTS (SELECT 1 FROM asks) + EXISTS (SELECT 1 FROM spent) AS n').one().n) await this.wake();
   }
 }
 

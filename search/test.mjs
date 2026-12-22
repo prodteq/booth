@@ -81,6 +81,24 @@ run('one IPv6 home is one home', async s => {
   for (const [i, q] of ['a', 'b', 'c'].entries()) await s.get('?q=dancing+' + q, {ip: '2001:db8:1:2:' + i + '::9'});
   assert.equal((await s.get('?q=dancing+d', {ip: '2001:db8:1:2:ffff::1'})).why, 'home');
 });
+run('one IPv6 home is one home when its address is shortened', async s => {
+  for (const [q, ip] of [['a', '2001:db8::1'], ['b', '2001:db8::2'], ['c', '2001:db8:0:0:9:8:7:6']]) await s.get('?q=dancing+' + q, {ip});
+  assert.equal((await s.get('?q=dancing+d', {ip: '2001:db8::5:6'})).why, 'home');
+  assert.equal((await s.get('?q=dancing+d', {ip: '2001:db8:0:1::1'})).why, undefined, 'the neighbours are another home');
+});
+run('a home without searches left doesn’t hold up another one with the same question', async s => {
+  for (const q of ['a', 'b', 'c']) await s.get('?q=dancing+' + q);
+  const [mine, other] = await Promise.all([s.get('?q=halo'), s.get('?q=halo', {ip: '5.6.7.8'})]);
+  assert.equal(mine.why, 'home'); assert.deepEqual([other.why, ids(other)], [undefined, ['halo0000001']]);
+}, {SEARCHES_A_DAY: '9'});
+run('only an empty question gets the chart', async s => {
+  for (const q of ['??', '...', '❤️', '☀️']) assert.deepEqual(ids(await s.get('?now=1&q=' + encodeURIComponent(q))), []);
+  assert.equal(s.asked.length, 0); assert.deepEqual(ids(await s.get('?q=%20')), ['charthit001']);
+});
+run('a short failure of YouTube doesn’t give a country the wrong chart for a day', async s => {
+  assert.equal((await s.get('', {country: 'GB'})).why, 'down'); assert.equal((await s.get('', {country: 'GB'})).why, 'down');
+  assert.deepEqual(s.asked.map(a => a.region), ['GB'], 'and it rests a while before it asks again');
+}, {}, {videos: () => new Response('oops', {status: 502})});
 run('stops for the day when YouTube says the searches are gone', async s => {
   assert.equal((await s.get('?q=dancing')).why, 'day'); assert.equal((await s.get('?q=halo')).why, 'day'); assert.equal(s.searches(), 1);
 }, {}, {search: () => Response.json({error: {errors: [{reason: 'quotaExceeded'}]}}, {status: 403})});
@@ -104,7 +122,7 @@ run('forgets songs and questions when their time is up', async s => {
   for (let i = 0; i < 40 && (await left()).some(Boolean); i++) await new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await left(), [0, 0, 0]); assert.equal((await db.exec("SELECT * FROM spent WHERE who = 'somebody'")).length, 0);
   await s.get('?q=dancing'); assert.equal(s.searches(), 2);
-}, {}, {}, CODE.replace('DAY = 864e5, KEEP = 29 * DAY', 'DAY = 300, KEEP = 500'));
+}, {}, {}, CODE.replace('DAY = 864e5, KEEP = 28 * DAY', 'DAY = 300, KEEP = 500'));
 run('answers only Booth’s own pages', async s => {
   assert.equal((await s.get('?q=dancing', {from: 'https://evil.example'})).status, 403);
   assert.equal((await s.get('?q=dancing', {from: ''})).status, 403); assert.equal(s.asked.length, 0);
