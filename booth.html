@@ -198,6 +198,9 @@ body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 .vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0;transition:opacity var(--d1)}
 .deck.empty .vid iframe,.deck.cued .vid iframe{visibility:hidden;opacity:0;pointer-events:none}
 .vid::after{content:"";position:absolute;inset:0;z-index:1}
+/* an ad is always in view, and its own buttons work */
+.deck.ad{z-index:3;opacity:1!important}
+.deck.ad .vid::after{display:none}
 .vcover{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#232326,#0b0b0c 70%)}
 .vcover svg{width:min(44%,184px);height:auto;aspect-ratio:1;filter:drop-shadow(0 14px 22px #000a)}
 .deck.empty .vcover{display:flex}
@@ -906,7 +909,8 @@ const T = {
     desktop: 'Copy a link in YouTube Music, Spotify or Apple Music, then paste here with <kbd>Ctrl+V</kbd>.',
     touch: 'Copy a link in YouTube Music, Spotify or Apple Music, then tap the field above and paste.'
   },
-  mixSub: {key: 'space bar', auto: time => `next song now, or in ${time}`, blank: 'add a song first'},
+  ad: {host: '<b>YouTube is playing an ad.</b> The song follows by itself. If you have YouTube Premium, sign in to YouTube in this browser, and ads usually stop.', room: 'A YouTube ad, then the song'},
+  mixSub: {ad: 'after a YouTube ad', key: 'space bar', auto: time => `next song now, or in ${time}`, blank: 'add a song first'},
   removed: song => `Removed “${song}”.`,
   cleared: count => `Cleared ${count} song${count === 1 ? '' : 's'}.`,
   undo: 'Undo',
@@ -1045,7 +1049,7 @@ function applyTheme(mode) {
 DARK_MQ.addEventListener('change', () => { if (S.set.theme === 'auto') renderTheme(); });
 
 /* ---------- decks + audio ---------- */
-const mk = k => ({k, p: null, ready: false, t: null, st: -1, gain: 0, vol: -1, unmuted: false, loaded: null, ignoreOut: false, pos: 0});
+const mk = k => ({k, p: null, ready: false, t: null, st: -1, gain: 0, vol: -1, unmuted: false, loaded: null, ignoreOut: false, pos: 0, seen: 0, rev: null, ad: -1e9, clock: -1, run: 0});
 const D = {A: mk('A'), B: mk('B')};
 const other = k => k === 'A' ? 'B' : 'A';
 let live = null, mixing = null, peek = null, pin = null, last = null, manualAt = 0, dragging = false, duck = 0, duckTarget = 0, stage = false, wake = null, ytOk = false;
@@ -1059,6 +1063,8 @@ const lenOf = st => st.fixed ?? S.set.len;
 const fader = $('#fader'), sheet = $('#sheet'), invite = $('#invite');
 const faderVal = () => +fader.value / 1000;
 const setFader = x => { fader.value = Math.round(Math.max(0, Math.min(1, x)) * 1000); };
+/* during a YouTube ad the player says "unstarted" while its clock runs */
+const adOn = d => d.st === -1 && performance.now() - d.ad < 4000;
 const awayOf = () => live === 'A' ? faderVal() : 1 - faderVal();
 
 function applyVol() {
@@ -1084,7 +1090,7 @@ function checkVol() {
 }
 
 function cueDeck(k, t) {
-  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0; d.pos = cueOf(t).start || 0;
+  const d = D[k]; d.t = t; d.ignoreOut = false; d.gain = 0; d.pos = d.seen = cueOf(t).start || 0; d.rev = null;
   if (!d.ready) return;
   refreshVol(d);
   d.loaded = t.id; d.st = -1;
@@ -1101,7 +1107,7 @@ function startDeck(k) {
 }
 function stopDeck(k) { const d = D[k]; try { d.p.pauseVideo(); d.p.setPlaybackRate(1); } catch {} }
 /* a waiting deck that is not playing shows d.pos: a cued video reports no reliable time */
-const posOf = d => d.k !== live && !isPlaying(d) ? d.pos : safe(() => d.p.getCurrentTime()) || 0;
+const posOf = d => adOn(d) ? d.seen : d.k !== live && !isPlaying(d) ? d.pos : safe(() => d.p.getCurrentTime()) || 0;
 function seekDeck(k, s) {
   const d = D[k];
   if (k === live || isPlaying(d)) safe(() => d.p.seekTo(s, true));
@@ -1234,8 +1240,9 @@ function land() {
 function stepMix(now) {
   const m = mixing, df = D[m.from], dt = D[m.to];
   if (m.phase === 'wait' || m.phase === 'land') {
+    if (adOn(dt)) { m.deadline = now + 9000; if (m.phase === 'wait' && !isPlaying(df)) { finish(); return; } } // the ad ends by itself. With no song under it, it takes the room
     if (dt.st === 1) { if (m.phase === 'land') finish(); else { m.phase = 'run'; m.t0 = now; } }
-    else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. Press Mix to start it by hand.`);
+    else if (now > m.deadline) fail(m, `Couldn’t start “${short(m.t)}”. ${isPlaying(df) || df.st === 2 ? 'Press Mix to start it by hand.' : 'Trying the next song.'}`);
     return;
   }
   const span = Math.max(.05, m.dur * (1 - m.p0));
@@ -1276,9 +1283,9 @@ function finish() {
 }
 function fail(m, msg) {
   const df = D[m.from], dt = D[m.to];
-  mixing = null; pin = null;
+  mixing = null; pin = null; misses++; if (!isPlaying(df) && df.st !== 2) quietAt = -1e9;
   try { df.p.setPlaybackRate(1); } catch {}
-  if (df.t && df.st !== 1 && df.st !== 0) { try { df.p.playVideo(); } catch {} }
+  if (df.t && !df.t.err && df.st !== 1 && df.st !== 0) { try { df.p.playVideo(); } catch {} }
   df.gain = 1; dt.gain = 0; applyVol(); stopDeck(m.to);
   if (m.t) { m.t.err = m.t.err || 'start'; if (!S.queue.some(q => q.u === m.t.u)) S.queue.unshift(m.t); }
   dt.t = null; dt.loaded = null; setFader(live === 'A' ? 0 : 1);
@@ -1290,11 +1297,39 @@ function mixPoint(d) {
   const out = !d.ignoreOut && (cueOf(d.t).out || (pin && d.k === pin.from && pin.at));
   return {dur, at: out || Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
 }
+/* the party never goes silent: a song that stops by itself starts again where it was, and if it can't, the next one plays */
+let misses = 0, holdTill = 0, quietAt = 0, awakeAt = Date.now(), adNote = false;
+function revive(d) {
+  if (d.rev !== null && d.seen - d.rev < 10) return false; // it already came back once and got no further
+  d.rev = d.seen; d.st = -1; quietAt = performance.now(); refreshVol(d);
+  safe(() => d.p.loadVideoById({videoId: d.t.id, startSeconds: d.seen})); return true;
+}
+function watch(now) {
+  const t = Date.now(); if (t - awakeAt > 30000) remeet(); awakeAt = t; // the laptop slept
+  for (const d of [D.A, D.B]) {
+    const at = d.ready && d.t && d.st === -1 ? safe(() => d.p.getCurrentTime()) || 0 : -1;
+    if (at !== d.clock) { d.run = d.clock >= 0 && at > d.clock && at - d.clock < 3 ? d.run + 1 : 0; d.clock = at; if (d.run > 1) { const seen = adOn(d); d.ad = now; if (!seen) renderDecks(); } }
+  }
+  const d = live && D[live], ad = !!live && adOn(mixing ? D[mixing.to] : d);
+  if (ad !== adNote) { adNote = ad; setNote('ad', ad ? T.ad.host : null, 'info'); }
+  if (!d || !d.t || mixing || dragging || scrub || peek) { quietAt = now; return; }
+  if (d.st === 1) { d.seen = safe(() => d.p.getCurrentTime()) || d.seen; misses = 0; if (NOTES.has('dead')) setNote('dead', null); }
+  const n = nextUp(), blocked = d.t.err && d.t.err !== 'start';
+  if (d.st === 1 || d.st === 2 || adOn(d) || (!n && (d.st === 0 || blocked) && !S.queue.some(t => t.err === 'start'))) { quietAt = now; return; }
+  if (now - quietAt < (d.st === 3 ? 30000 : 10000) || now < holdTill) return;
+  quietAt = now;
+  if (d.st !== 0 && !d.t.err && revive(d)) return;
+  if (misses < 3 && n) { if (d.st !== 0) d.t.err = d.t.err || 'start'; mixNow('cut'); return; }
+  /* three in a row: it is the connection, not the songs */
+  misses = 0; holdTill = now + 20000; d.rev = null; if (d.t.err === 'start') delete d.t.err;
+  S.queue.forEach(t => { if (t.err === 'start') delete t.err; });
+  setNote('dead', '<b>YouTube isn’t playing right now.</b> Check the internet connection. Booth tries again every 20 seconds.'); save(); renderQueue();
+}
 /* a drag on a progress line: {bar, k, dur, f, id}; Auto-mix waits until it ends */
 let scrub = null;
 function autoCheck() {
   const d = D[live]; if (!d || !d.ready || !d.t) return;
-  if (d.st === 0) { if (comingUp()) mixNow(pin ? pin.key : S.set.auto ? S.set.style : 'cut'); return; }
+  if (d.st === 0) { if (misses < 3 && performance.now() > holdTill && comingUp()) mixNow(pin ? pin.key : S.set.auto ? S.set.style : 'cut'); return; }
   if (!(S.set.auto || pin) || d.st !== 1 || dragging || scrub) return;
   const {dur, at} = mixPoint(d); if (!(dur > 8)) return;
   const cur = safe(() => d.p.getCurrentTime()) || 0;
@@ -1343,7 +1378,7 @@ function tick() {
     autoCheck();
     if (!mixing && !dragging && !IOS && awayOf() >= .995 && D[other(live)].st === 1) commitManual();
   }
-  if (now - lastUi > 200) { lastUi = now; checkVol(); paint(); }
+  if (now - lastUi > 200) { lastUi = now; watch(now); checkVol(); paint(); }
 }
 if (!VIEWER) try {
   const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], {type: 'text/javascript'})));
@@ -1384,6 +1419,7 @@ function errText(code, t) {
 function onErr(k, code) {
   const d = D[k], t = d.t;
   if (code === 153) { setNote('ref', '<b>YouTube refused to play here (error 153).</b> Open Booth from a normal web address so the browser sends a referrer.'); return; }
+  if (code === 5 && k === live && !mixing && t && revive(d)) return; // the stream broke, not the song
   if (t) { t.err = code; bad.add(t.id); }
   const msg = errText(code, t);
   if (mixing && mixing.to === k) { fail(mixing, msg + ' Skipped it.'); return; }
@@ -2047,6 +2083,7 @@ const Meet = () => {
   let ws = null;
   return {
     meet: true,
+    ready: () => !!ws && ws.readyState === 1,
     send(type, dst, payload) { if (!ws || ws.readyState !== 1) throw new Error('offline'); ws.send(JSON.stringify({type, dst, payload})); },
     join(id, tok, onMsg, onState) {
       let dead = false, taken = false, wait = 1500, tm = 0;
@@ -2086,7 +2123,6 @@ const Relay = base => ({
         if (typeof e.data !== 'string' || e.data.length > 8192) return;
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || m.event !== 'message' || typeof m.id !== 'string' || !/^\w{1,32}$/.test(m.id)) return;
-    ready: () => !!ws && ws.readyState === 1,
         last = m.id; onMsg(m.message, m.id, m.time);
       };
       es.onerror = () => { es.close(); if (dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
@@ -2146,6 +2182,9 @@ async function closeParty() {
   p.sub.close(); setTimeout(() => { for (const x of old) safe(() => x.pc.close()); }, 1500);
   if (!p.relay.meet) await signed(p, bye).then(m => p.relay.pub(p.ch.ts, m)).catch(() => {});
 }
+/* a laptop that slept, or changed networks, meets its guests again at once */
+const remeet = () => { if (P && P.relay.meet) P.sub.wake(true); };
+addEventListener('online', remeet);
 function setRelay(st) {
   relaySt = st; renderInvite();
   const host = esc(relayBase().replace(/^https?:\/\//, ''));
@@ -2182,9 +2221,6 @@ const iceDone = pc => new Promise(res => {
 /* the relay takes 4 KB: leave out the TCP routes, which browsers can't use with each other, and all but n local ones */
 const sdpOf = (pc, n) => pc.localDescription.sdp.split('\r\n').filter(l => !/^a=candidate/.test(l) || (!/ tcp /i.test(l) && (/ typ srflx/.test(l) || n-- > 0))).map(l => l.replace(/^(a=candidate.*?) generation .*/, '$1')).join('\n');
 const sdpIn = s => s.replace(/\r?\n/g, '\r\n');
-/* a laptop that slept, or changed networks, meets its guests again at once */
-const remeet = () => { if (P && P.relay.meet) P.sub.wake(true); };
-addEventListener('online', remeet);
 const sdpMsg = async (w, pc, o) => { let m; for (const n of [8, 3, 1]) { m = await signed(w, JSON.stringify({v: 1, ...o, s: sdpOf(pc, n)})); if (m.length <= 4000) break; } return m; };
 /* the relay's free limit is 250 messages a day, so the host counts what it sends */
 let sent = [], answers = [];
@@ -2813,7 +2849,8 @@ function renderDecks() {
     el.classList.toggle('mixing', !!inMix);
     el.classList.toggle('playing', d.st === 1 && !!t);
     const sb = k === standbyKey(), nm = t ? names(t) : null;
-    el.classList.toggle('cued', !!t && (d.st === -1 || d.st === 5));
+    el.classList.toggle('ad', !!t && adOn(d));
+    el.classList.toggle('cued', !!t && !adOn(d) && (d.st === -1 || d.st === 5));
     const th = $('#thumb' + k), tid = t ? t.id : '';
     if (th.dataset.id !== tid) { th.dataset.id = tid; th.style.backgroundImage = tid ? `url(${cover(tid)})` : ''; }
     th.firstElementChild.textContent = live ? T.coverNext : T.coverFirst;
@@ -2891,6 +2928,7 @@ function statusText() {
 /* the small line on the Mix button: what a press does, or when Auto-mix will do it */
 function mixSubText() {
   const d = live && D[live];
+  if (mixing && adOn(D[mixing.to])) return T.mixSub.ad;
   if (d && !mixing && (S.set.auto || pin) && d.st === 1 && comingUp()) {
     const {dur, at} = mixPoint(d), cur = safe(() => d.p.getCurrentTime()) || 0;
     if (dur > 8) return T.mixSub.auto(fmt(at - cur));
@@ -3000,7 +3038,7 @@ function postStage() {
   const ci = S.set.tv === 'cinema' && Date.now() - tvAt < 6000; if (ci !== postStage.ci) { postStage.ci = ci; publishSoon(300); }
   stageCh.postMessage({h: STAGEID, o: performance.timeOrigin, tv: S.set.tv, li: lit().slice(0, 24).map(([g, x]) => [g, x.hold ? 1 : 0]), now: d && d.t ? it(d.t) : null, inc: w > .02 && o.t ? it(o.t) : null, w,
     cur: d ? posOf(d) : 0, dur: d && d.ready && safe(() => d.p.getDuration()) || 0,
-    held: !!d && !mixing && d.st !== 1 && d.st !== 3, paused: !!d && !mixing && d.st === 2, up: up.map(it), join: party.room && !party.paused ? guestLink() : ''});
+    held: !!d && !mixing && d.st !== 1 && d.st !== 3, paused: !!d && !mixing && d.st === 2, ad: !!d && !mixing && adOn(d), up: up.map(it), join: party.room && !party.paused ? guestLink() : ''});
 }
 function paint() {
   const P = {};
@@ -3723,9 +3761,9 @@ function stageBoot() {
     if (!on) return;
     cine.lights(Array.isArray(s.li) ? s.li : []);
     cine.song(n ? n.id : STAGEID, s.inc && s.inc.id, s.w, s.held || !n);
-    const key = n ? n.u + n.song + s.paused : 'idle' + !!s.join;
+    const key = n ? n.u + n.song + s.paused + s.ad : 'idle' + !!s.join;
     if (key === credKey) return; credKey = key;
-    txt($('#rmCT'), n ? n.song || 'Loading title…' : s.join ? 'Scan to add the first song' : 'The music starts soon'); txt($('#rmCA'), s.paused ? 'Paused' : n ? sub(n) : '');
+    txt($('#rmCT'), n ? n.song || 'Loading title…' : s.join ? 'Scan to add the first song' : 'The music starts soon'); txt($('#rmCA'), s.paused ? 'Paused' : s.ad ? T.ad.room : n ? sub(n) : '');
     cred.classList.add('on'); clearTimeout(credT); if (n && !s.paused) credT = setTimeout(() => cred.classList.remove('on'), 9000);
   };
 
@@ -3738,7 +3776,7 @@ function stageBoot() {
     if (live !== id) { live = id; dress($('#room'), id); setRec($('#rmRec'), id); if (n) photo($('#rmArt'), id); }
     if (n && $('#rmArt').dataset.id !== n.id) photo($('#rmArt'), n.id);
     const head = n ? n.song || 'Loading title…' : s.join ? 'Scan to add the first song' : 'The music starts soon', line = n ? sub(n) : '';
-    const tag = s.paused ? 'Paused' : ''; $('#rmTag').hidden = !tag; txt($('#rmTag'), tag);
+    const tag = s.paused ? 'Paused' : s.ad ? T.ad.room : ''; $('#rmTag').hidden = !tag; txt($('#rmTag'), tag);
     if (textKey !== head + '\n' + line) { const first = textKey === null; textKey = head + '\n' + line; txt($('#rmNow'), head); txt($('#rmArtist'), line); fitNow(); if (!first) enter($('.rmtext')); }
     $('#rmProg').style.width = pct(s);
     const list = s.up.slice(0, 3).map(t => `<li>${rec(t.id)}<div><b>${esc(t.song || 'Loading title…')}</b><span>${esc(sub(t))}</span></div><em>${t.v ? esc(T.votes(t.v)) : ''}</em></li>`).join('');
