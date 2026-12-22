@@ -12,7 +12,7 @@ A calm, single-file host DJ web app for friend gatherings. One screen runs the p
 - **Never go silent:** When the queue runs out, Booth adds one visible `Auto` pick from your played songs or a fallback playlist, and any person's request always jumps ahead of it.
 - **Six transitions:** Blend, Layer, Quick, Cut, Drop, Slow-mo. Space mixes early; press again to land it.
 - **Song shortcuts:** Save a song's start point ("Start here") and mix-out point ("Mix out here") once; Booth honours them every time.
-- **Party extras:** Light, Dark, and Auto themes; hold `T` to duck the music for a toast; **Big screen** (`F`) for a TV with full-bleed crossfading video and the guest QR code.
+- **Party extras:** Light, Dark, and Auto themes; hold `T` to duck the music for a toast; **Big screen** (`F`) for a TV with full-bleed crossfading video and the guest QR code. **Stage** opens a read-only room view in a second window, so the controls stay on your screen.
 
 ## Run locally
 

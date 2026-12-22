@@ -335,6 +335,36 @@ body.stage.awake .stagectl,body.stage.blank .stagectl,body.stage .stagectl:focus
 .stagectl .btn:disabled{opacity:.45}
 .stagectl .btn.go{background:var(--go);color:var(--go-ink);border-color:transparent}
 
+/* stage window: the room view on a second screen. Always dark; a frame per deck, so the pictures crossfade with the audio */
+body.room{overflow:hidden;background:#000;color:#fff}
+body.room>:not(.room){display:none}
+.room{--m:clamp(24px,4.4vw,88px);--pic:min(50vw,82vh);position:fixed;inset:0;overflow:hidden;cursor:none}
+body.awake .room{cursor:pointer}
+.rmdeck{position:absolute;inset:0;background:#000;transition:opacity .25s linear}
+.rmdeck.none>*{visibility:hidden}
+.rmdeck i{position:absolute;inset:-12%;background:center/cover;filter:blur(64px) saturate(1.3) brightness(.42)}
+.rmdeck img{position:absolute;left:var(--m);top:var(--m);width:var(--pic);aspect-ratio:16/9;object-fit:cover;border-radius:var(--r-l);box-shadow:0 32px 80px -24px #000000b3}
+body.room:not(.on) .rmdeck{visibility:hidden}
+.rmtext{position:absolute;left:calc(var(--m)*1.7 + var(--pic));right:var(--m);top:var(--m);height:calc(var(--pic)*9/16);display:flex;flex-direction:column;justify-content:center}
+.rmtext p,.rmnext p{margin:0;font-size:clamp(14px,1.3vw,26px);color:#ffffffb3}
+.rmtext h1{margin:.3em 0 .35em;font-size:clamp(28px,3.7vw,76px);font-stretch:var(--wide);line-height:1.06;letter-spacing:-.02em;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word;padding-bottom:.08em}
+.rmtext .ra{font-size:clamp(16px,1.7vw,34px);color:#ffffffd9}
+body.room:not(.on) .rmtext{left:var(--m)}
+.rmnext{position:absolute;left:var(--m);right:calc(var(--m)*2 + 13vw);bottom:calc(var(--m) + 2vw)}
+.rmnext ol{margin:.6em 0 0;padding:0;list-style:none;display:grid;gap:.45em;font-size:clamp(15px,1.5vw,30px)}
+.rmnext li{display:flex;gap:.8em;white-space:nowrap}
+.rmnext li>*{overflow:hidden;text-overflow:ellipsis}
+.rmnext li b{flex:0 1 auto}.rmnext li span{flex:0 2 auto;color:#ffffffa6}
+.rmjoin{position:absolute;right:var(--m);bottom:calc(var(--m) + 2vw);width:clamp(112px,13vw,260px);margin:0;text-align:center;font-size:clamp(13px,1.1vw,22px)}
+.rmjoin div{aspect-ratio:1;margin-bottom:.6em;border-radius:var(--r-m);overflow:hidden}
+.rmjoin svg{display:block;width:100%;height:100%}
+.rmline{position:absolute;left:var(--m);right:var(--m);bottom:var(--m);margin:0}
+.rmhint{position:absolute;left:0;right:0;bottom:calc(var(--m)*.3);margin:0;text-align:center;font-size:var(--t-s);color:#ffffffb3;opacity:0;transition:opacity var(--d2)}
+body.awake .rmhint{opacity:1}
+body.held .rmdeck,body.lost .rmdeck{filter:brightness(.6)}
+body.room:not(.on) .rmline,body.lost .rmline,body.lost .rmjoin{visibility:hidden}
+@media (max-aspect-ratio:1/1){.room{--pic:calc(100vw - 2*var(--m))}.rmtext,body.room:not(.on) .rmtext{left:var(--m);top:calc(var(--m)*1.6 + var(--pic)*9/16);height:auto}}
+
 /* guests: the invite sheet on the host, and the phone page a guest opens from the code */
 .invq{width:min(100%,280px);aspect-ratio:1;margin:0 auto;border-radius:var(--r-l);overflow:hidden;box-shadow:0 0 0 1px var(--line)}
 .invq svg,.stqr svg{display:block;width:100%;height:100%}
@@ -558,6 +588,7 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
         <li><b>Skip slow intros.</b> In Take over, when the live song hits the good part, tap “Start here”. Booth remembers it for that song.</li>
         <li><b>Talk over the music.</b> Hold <kbd>T</kbd> on a keyboard, or hold “Hold to talk” in Take over, to dip the volume for a toast.</li>
         <li><b>On the TV,</b> Big screen plays the video full-screen with the song name large, and crossfades with the audio. On a keyboard, press <kbd>F</kbd>.</li>
+        <li><b>On a second screen,</b> Stage opens a window for the room: the song, what is next and the guest code. The controls stay here.</li>
         <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser.</li>
       </ul>
     </section>
@@ -628,6 +659,15 @@ body.guest .top>button:not(#themeBtn),body.guest .notes,body.guest main:not(.gma
   <button class="btn go" type="button" id="stMix">Mix</button>
   <button class="btn" type="button" id="stExit">Exit</button>
 </div>
+<section class="room" id="room" aria-label="Stage" hidden>
+  <div class="rmdeck none" id="rmA"><i></i><img alt=""></div>
+  <div class="rmdeck none" id="rmB"><i></i><img alt=""></div>
+  <div class="rmtext" id="rmText"><p id="rmTag">Booth</p><h1 id="rmNow">The music starts soon</h1><p class="ra" id="rmArtist"></p></div>
+  <div class="rmnext" id="rmNext" hidden><p>Up next</p><ol id="rmUp"></ol></div>
+  <figure class="rmjoin" id="rmJoin" hidden><div id="rmQr"></div><figcaption>Scan to add a song</figcaption></figure>
+  <div class="stline rmline" aria-hidden="true"><i id="rmProg"></i></div>
+  <p class="rmhint">Click for full screen</p>
+</section>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="ghost" id="ghost" aria-hidden="true"></div>
 <script>
@@ -644,6 +684,8 @@ const relayOk = s => { try { const u = new URL(String(s || '').trim()); return (
 const HASH = new URLSearchParams(location.hash.slice(1)), GUEST = HASH.has('p');
 /* stage mode: this page opened as a second window (#stage) shows the room view, read-only */
 const STAGEPOP = /^#stage\b/.test(location.hash);
+/* a viewer page plays nothing, takes no input and never saves over the host's queue */
+const VIEWER = GUEST || STAGEPOP;
 const ROOM = GUEST && /^[0-9a-z]{24}$/.test((HASH.get('p') || '').replace(/-/g, '')) ? HASH.get('p').replace(/-/g, '') : '';
 const RELAY = 'https://ntfy.sh', GRELAY = relayOk(HASH.get('r')) || RELAY;
 /* first names and titles from other people: no control or direction characters, collapsed spaces, capped */
@@ -775,7 +817,7 @@ if (!Array.isArray(S.set.fillIds)) S.set.fillIds = [];
 S.queue = S.queue.filter(t => !t.auto); // automatic picks are made fresh each session
 for (const t of S.queue) { if (!t.u) t.u = uid(); if (t.err === 'start') delete t.err; }
 let saveT;
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { store.set('queue', S.queue); store.set('history', S.history.slice(0, 80)); store.set('playlists', S.playlists.slice(0, 30)); store.set('cues', S.cues); store.set('settings', S.set); }, 120); };
+const save = () => { if (STAGEPOP) return; clearTimeout(saveT); saveT = setTimeout(() => { store.set('queue', S.queue); store.set('history', S.history.slice(0, 80)); store.set('playlists', S.playlists.slice(0, 30)); store.set('cues', S.cues); store.set('settings', S.set); }, 120); };
 
 /* ---------- theme ---------- */
 const DARK_MQ = matchMedia('(prefers-color-scheme: dark)');
@@ -1101,7 +1143,7 @@ function tick() {
   }
   if (now - lastUi > 200) { lastUi = now; checkVol(); paint(); }
 }
-if (!GUEST) try {
+if (!VIEWER) try {
   const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),50)'], {type: 'text/javascript'})));
   w.onmessage = tick;
 } catch { setInterval(tick, 50); }
@@ -1146,7 +1188,7 @@ function onErr(k, code) {
   d.t = null; d.loaded = null; toast(msg + ' Skipped it.'); save(); renderQueue(); syncStandby();
 }
 window.onYouTubeIframeAPIReady = initPlayers;
-if (!GUEST) {
+if (!VIEWER) {
   const s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
   s.onerror = () => setNote('yt', '<b>The YouTube player didn’t load.</b> Check the connection and turn off content blockers for this page.');
@@ -1333,7 +1375,7 @@ function renderGoogle() {
     ? `<span class="dot live"></span>Signed in as <b>${esc(ytAuth.name || 'YouTube')}</b> <button type="button" class="copychip" id="googleOut" style="margin-left:6px">Sign out</button>`
     : S.set.clientId ? 'Saved Client ID. Click Connect to sign in with Google.' : '';
 }
-if (!GUEST && S.set.clientId) ensureGsi();
+if (!VIEWER && S.set.clientId) ensureGsi();
 
 async function ytSearch(q, n) {
   const j = await api('search', {part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: n, q});
@@ -2285,22 +2327,27 @@ function togglePlay() {
   if (isPlaying(d)) safe(() => d.p.pauseVideo());
   else { safe(() => d.p.playVideo()); requestWake(); }
 }
-/* second-window stage: the host broadcasts what the room should see; the stage window only listens */
-const stageCh = 'BroadcastChannel' in window ? new BroadcastChannel('booth-stage') : null;
+/* second-window stage: the host broadcasts what the room should see; the stage window only listens.
+   The id ties a stage to the tab that opened it, and survives a reload of that tab */
+const stageCh = !GUEST && 'BroadcastChannel' in window ? new BroadcastChannel('booth-stage') : null;
+const STAGEID = STAGEPOP ? HASH.get('stage') || '' : safe(() => sessionStorage.getItem('booth.stage')) || uid();
+if (!VIEWER) safe(() => sessionStorage.setItem('booth.stage', STAGEID));
 let stagePostAt = 0;
-function postStage(force) {
-  if (!stageCh || STAGEPOP || GUEST) return;
+function postStage() {
+  if (!stageCh || STAGEPOP) return;
   const now = Date.now();
-  if (!force && now - stagePostAt < 250) return;
+  if (now - stagePostAt < 200) return;
   stagePostAt = now;
-  const d = live ? D[live] : null, ht = d && d.ready && d.t ? d.t : null;
-  const nm = ht ? names(ht) : null;
-  const up = (S.queue || []).slice(0, 3).map(t => { const n = names(t); return {song: n.song, artist: n.artist}; });
-  stageCh.postMessage({t: 'state', song: ht ? nm.song : '', artist: ht ? nm.artist : '',
-    cur: ht ? posOf(d) : 0, dur: ht ? (safe(() => d.p.getDuration()) || 0) : 0,
-    up, mixing: !!mixing, empty: !live && !(S.queue || []).length});
+  const it = t => { const n = names(t); return {song: n.song, artist: n.artist, by: t.g ? T.by(t.by) : ''}; };
+  const sum = D.A.gain + D.B.gain;
+  /* how much of the picture is deck B; Preview is for the host, so the room keeps the live song */
+  const mix = !live ? 0 : peek || !sum ? +(live === 'B') : D.B.gain / sum;
+  const d = D[mix > .5 ? 'B' : 'A'], n = mixing ? mixing.t : comingUp();
+  const up = (n ? [n] : []).concat(S.queue.filter(t => !t.err && t !== n)).filter(t => t !== d.t).slice(0, 3);
+  stageCh.postMessage({h: STAGEID, on: !!(live && d.t), a: D.A.t ? D.A.t.id : '', b: D.B.t ? D.B.t.id : '', mix,
+    now: live && d.t ? it(d.t) : null, cur: posOf(d), dur: d.ready && safe(() => d.p.getDuration()) || 0,
+    paused: !!live && !mixing && d.st === 2, up: up.map(it), join: party.room && !party.paused ? guestLink() : ''});
 }
-if (stageCh && !STAGEPOP && !GUEST) stageCh.onmessage = e => { if (e.data && e.data.t === 'hello') postStage(true); };
 function paint() {
   const P = {};
   for (const k of ['A', 'B']) {
@@ -2416,9 +2463,11 @@ $('#stPP').addEventListener('click', togglePlay);
 $('#nowPP').addEventListener('click', togglePlay);
 $('#stExit').addEventListener('click', () => toggleStage(false));
 $('#stageBtn').addEventListener('click', () => toggleStage(true));
+$('#stagePopBtn').hidden = TOUCH || !stageCh;
 $('#stagePopBtn').addEventListener('click', () => {
-  window.open(location.pathname + '#stage', 'boothstage', 'popup,width=1280,height=800');
-  toast('Drag the stage window to the TV. It follows this screen.');
+  const w = window.open(location.pathname + '#stage=' + STAGEID, 'boothstage', 'popup,width=1280,height=720');
+  if (!w) { toast('The browser blocked the stage window. Allow pop-ups for this page, then try again.'); return; }
+  w.focus(); toast('Drag the stage window to the TV, then click it to fill the screen.');
 });
 $('#viewBtn').addEventListener('click', () => applyView(takeover() ? 'host' : 'takeover'));
 $('#menuBtn').addEventListener('click', () => openSheet(false));
@@ -2658,7 +2707,7 @@ $('#addf').addEventListener('submit', async e => {
   if (saw) { q.value = ''; hideResults(); } else search(v);
 });
 document.addEventListener('paste', e => {
-  if (GUEST) return;
+  if (VIEWER) return;
   const txt = (e.clipboardData && e.clipboardData.getData('text')) || '';
   if (typing(e.target) && e.target.id !== 'q') return;
   if (!txt.trim()) return;
@@ -2666,16 +2715,16 @@ document.addEventListener('paste', e => {
   e.preventDefault(); if (e.target.id === 'q') e.target.value = '';
   addFromText(txt, false);
 });
-window.addEventListener('dragover', e => { if (dragU || GUEST) return; const ty = [...((e.dataTransfer && e.dataTransfer.types) || [])]; if (ty.includes('text/uri-list') || ty.includes('text/plain')) { e.preventDefault(); document.body.classList.add('dropping'); } });
+window.addEventListener('dragover', e => { if (dragU || VIEWER) return; const ty = [...((e.dataTransfer && e.dataTransfer.types) || [])]; if (ty.includes('text/uri-list') || ty.includes('text/plain')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
 window.addEventListener('drop', e => {
-  document.body.classList.remove('dropping'); if (dragU || GUEST) return;
+  document.body.classList.remove('dropping'); if (dragU || VIEWER) return;
   const txt = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
   if (!txt) return; e.preventDefault();
   addFromText(txt, false).then(saw => { if (!saw) toast('Drop a YouTube Music, Spotify or Apple Music link.'); });
 });
 document.addEventListener('keydown', e => {
-  if (GUEST || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open || invite.open) return;
+  if (VIEWER || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet.open || invite.open) return;
   if (e.code === 'Space' && e.target.closest && e.target.closest('.toast')) return; // let Undo work from the keyboard
   if (e.code === 'Space') { e.preventDefault(); if (e.target !== document.body && e.target.blur) e.target.blur(); if (!e.repeat) mixNow(); }
   else if (e.key === 't' || e.key === 'T') { if (!e.repeat) duckOn(); }
@@ -2755,50 +2804,40 @@ $('#relayf').addEventListener('submit', e => {
 
 /* ---------- second-window stage: a read-only room view, fed by the host ---------- */
 function stageBoot() {
-  document.body.classList.add('xstage');
-  const st = document.createElement('style');
-  st.textContent = `
-    body.xstage{background:#000;color:#fff;overflow:hidden}
-    body.xstage header,body.xstage main,body.xstage .notes,body.xstage .toast,body.xstage dialog{display:none!important}
-    .xs{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(24px,5vw,72px);gap:var(--s3);background:radial-gradient(120% 90% at 50% 0%,#1a1a1c,#000 70%)}
-    .xs_now{font-size:clamp(28px,5.2vw,64px);font-weight:var(--w2);font-stretch:var(--wide);line-height:1.08;letter-spacing:-.02em;text-wrap:balance;transition:opacity .48s cubic-bezier(.23,1,.32,1),filter .48s cubic-bezier(.23,1,.32,1)}
-    .xs_art{color:#b9b9bd;font-size:clamp(15px,1.6vw,22px)}
-    .xs_bar{height:3px;background:#ffffff2e;border-radius:2px;overflow:hidden;margin-top:var(--s3)}
-    .xs_fill{height:100%;background:var(--go);width:0;transition:width .25s linear}
-    .xs_up{margin-top:var(--s4);display:grid;gap:var(--s2);font-size:clamp(14px,1.5vw,20px);color:#d8d8db}
-    .xs_up b{color:var(--go);font-weight:var(--w2);margin-right:var(--s3)}
-    .xs_empty{color:#8e8e93;font-size:clamp(15px,1.6vw,22px);margin-top:var(--s3)}
-    .xs_swap{opacity:0;filter:blur(3px)}
-  `;
-  document.head.append(st);
-  const root = document.createElement('div');
-  root.className = 'xs';
-  root.innerHTML = '<div class="xs_now" id="xsNow">Booth</div><div class="xs_art" id="xsArt"></div>' +
-    '<div class="xs_bar"><div class="xs_fill" id="xsFill"></div></div>' +
-    '<div class="xs_up" id="xsUp"></div><div class="xs_empty" id="xsEmpty" hidden></div>';
-  document.body.append(root);
-  let wake = null;
-  const grabWake = async () => { try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch {} };
-  grabWake();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) grabWake(); });
-  const show = s => {
-    const now = $('#xsNow'), label = s.song || 'Booth';
-    if (now.textContent !== label) {
-      now.classList.add('xs_swap');
-      setTimeout(() => { now.textContent = label; $('#xsArt').textContent = s.artist || ''; now.classList.remove('xs_swap'); }, REDUCE.matches ? 0 : 240);
-    } else $('#xsArt').textContent = s.artist || '';
-    $('#xsFill').style.width = s.dur ? Math.min(100, s.cur / s.dur * 100).toFixed(2) + '%' : '0';
-    $('#xsUp').innerHTML = (s.up || []).map((t, i) => '<div><b>' + (i + 1) + '</b>' + esc(t.song || 'Loading title…') +
-      (t.artist ? ' <span style="color:#8e8e93">· ' + esc(t.artist) + '</span>' : '') + '</div>').join('');
-    const empty = $('#xsEmpty');
-    empty.hidden = !s.empty;
-    if (s.empty) empty.textContent = s.mixing ? 'Mixing…' : 'Queue is empty. The music stops after this song.';
+  document.body.className = 'room'; document.title = 'Booth · stage';
+  $('#room').hidden = false;
+  let heard = 0, key = null, upKey = null, qrOf = '';
+  /* YouTube has the large picture for most videos only; the fallback is a small grey frame, 120 px wide */
+  const art = (k, id) => {
+    const el = $('#rm' + k); if (el.dataset.id === id) return;
+    el.dataset.id = id; el.classList.toggle('none', !id); if (!id) return;
+    const im = el.querySelector('img'), back = () => { if (im.src !== cover(id)) im.src = cover(id); };
+    im.onerror = back; im.onload = () => { if (im.naturalWidth <= 120) back(); };
+    im.src = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
+    el.querySelector('i').style.backgroundImage = `url(${thumb(id)})`;
   };
-  if ('BroadcastChannel' in window) {
-    const ch = new BroadcastChannel('booth-stage');
-    ch.onmessage = e => { if (e.data && e.data.t === 'state') show(e.data); };
-    ch.postMessage({t: 'hello'});
-  } else show({song: 'Booth', artist: 'Open this window from the host page', up: [], empty: true});
+  const enter = el => { if (!REDUCE.matches) el.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 480, easing: 'cubic-bezier(.23,1,.32,1)'}); };
+  const show = s => {
+    const c = document.body.classList;
+    c.toggle('on', s.on); c.toggle('held', s.paused); c.remove('lost');
+    for (const [k, id] of [['A', s.a], ['B', s.b]]) art(k, VALID.test(id) ? id : '');
+    $('#rmB').style.opacity = s.mix.toFixed(3);
+    const n = s.now, head = n ? n.song || 'Loading title…' : s.join ? 'Scan to add the first song' : 'The music starts soon';
+    const sub = n ? [n.artist, n.by].filter(Boolean).join('  ·  ') : '';
+    txt($('#rmTag'), s.paused ? 'Paused' : s.on ? 'Now playing' : 'Booth');
+    if (key !== head + '\n' + sub) { const first = key === null; key = head + '\n' + sub; txt($('#rmNow'), head); txt($('#rmArtist'), sub); if (!first) enter($('#rmText')); }
+    $('#rmProg').style.width = pct(s);
+    const list = s.up.map(t => `<li><b>${esc(t.song || 'Loading title…')}</b><span>${esc([t.artist, t.by].filter(Boolean).join('  ·  '))}</span></li>`).join('');
+    if (list !== upKey) { const first = upKey === null; upKey = list; $('#rmUp').innerHTML = list; $('#rmNext').hidden = !list; if (!first) enter($('#rmUp')); }
+    if (qrOf !== s.join) { qrOf = s.join; $('#rmQr').innerHTML = s.join ? qrSvg(s.join) : ''; $('#rmJoin').hidden = !s.join; }
+  };
+  if (stageCh) stageCh.onmessage = e => { const s = e.data; if (s && s.h === STAGEID) { heard = Date.now(); show(s); } };
+  /* the host posts several times a second, even from a background tab: silence means its page is gone */
+  setInterval(() => { if (Date.now() - heard > 4000) { document.body.classList.add('lost'); txt($('#rmTag'), 'Waiting for the host’s Booth page'); } }, 1000);
+  $('#room').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else safe(() => document.documentElement.requestFullscreen().catch(() => {})); });
+  let t; document.addEventListener('pointermove', () => { document.body.classList.add('awake'); clearTimeout(t); t = setTimeout(() => document.body.classList.remove('awake'), 2500); });
+  requestWake();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestWake(); });
 }
 
 /* ---------- boot ---------- */
