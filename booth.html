@@ -304,7 +304,10 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .srow span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .srow small{font-size:var(--t-xs);color:var(--mute)}
 @media (hover:hover){.srow:hover{background:var(--raised)}}
-.srow[aria-selected=true]{background:var(--raised)}
+.srow[aria-selected=true],.results .row[aria-selected=true]{background:var(--raised)}
+.results .rhead{padding:var(--s2) 10px var(--s1);font-size:var(--t-xs);color:var(--mute)}
+.results .rfoot a{color:inherit}
+.hint:has(+.results:not([hidden])){display:none}
 
 /* library */
 .lib{display:flex;flex-direction:column;gap:var(--s3);overflow:auto;min-height:0;flex:1;margin:0 -8px;padding:0 8px}
@@ -493,6 +496,7 @@ body.room .fx{font-size:calc(min(1vw,1.7778vh)*5)}
 .gsec h2{font-size:18px}
 .gsec .list{overflow:visible}
 .gsec .hint{margin:0}
+.gsec .results{max-height:none}
 .gsec .row{padding:7px 8px}
 .gsec .row>.rec{width:48px}
 .gsec .row:has(>.rec){grid-template-columns:48px minmax(0,1fr) auto}
@@ -1564,7 +1568,28 @@ async function api(path, params = {}, body = null) {
   }
   return j;
 }
-const apiErr = e => e.reason === 'quotaExceeded' ? 'YouTube API quota is full for today. Paste links instead.'
+/* Booth's own search server (search/) holds one YouTube key for everybody. While this is empty, search needs a key or a sign-in */
+const FINDER = '';
+const canSearch = () => hasYtApi() || !!FINDER;
+const FOUND = {some: 'New searches are used up for today. These are songs Booth already knows.', none: 'New searches are used up for today. Paste a link instead.', down: 'Song search isn’t answering right now. Try again, or paste a link.'};
+async function finder(q, now) {
+  const r = await fetchT(FINDER + '/songs?q=' + encodeURIComponent(q) + (now ? '&now=1' : ''), now ? 3000 : 12000);
+  const j = r.ok ? await r.json() : {why: 'down'};
+  const songs = (Array.isArray(j.songs) ? j.songs : []).filter(x => x && VALID.test(x.id || '')).map(x => ({id: x.id, title: plain(x.title, 200), author: plain(x.artist, 100), secs: +x.secs || 0, dur: x.secs ? fmt(x.secs) : ''}));
+  return {songs, why: j.why === 'day' || j.why === 'home' ? (songs.length ? 'some' : 'none') : j.why ? 'down' : ''};
+}
+let hits = null;
+const popular = () => hits || (hits = (FINDER ? finder('') : Promise.resolve({songs: []})).then(r => r.songs.slice(0, 8), () => []).then(l => { if (!l.length) hits = null; return l; }));
+/* while someone types: songs Booth already knows, then YouTube's suggestions, in one go so that nothing moves under a finger */
+async function offer(v) {
+  const known = FINDER ? Promise.race([finder(v, true).then(r => r.songs.slice(0, 4), () => []), new Promise(res => setTimeout(res, 700, []))]) : [];
+  const [songs, says] = await Promise.all([known, ytSuggest(v)]);
+  return [...songs, ...says.slice(0, songs.length ? 4 : 6)];
+}
+const songRow = (r, i, acts, pick) => { const nm = names(r); return `<li class="row"${pick ? ` role="option" aria-selected="false" ${pick}="${i}"` : ''}><img class="th" src="${thumb(r.id)}" alt="" loading="lazy"><div class="meta"><b>${esc(nm.song)}</b><span>${esc([nm.artist, r.dur].filter(Boolean).join(' · '))}</span></div><div class="acts">${acts}</div></li>`; };
+const FROM = '<small>From YouTube. <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://github.com/siddharthachaturvedi/booth/blob/dev/README.md#privacy" target="_blank" rel="noopener">Privacy</a></small>';
+const apiErr = e => e.reason === 'booth' ? e.message
+  : e.reason === 'quotaExceeded' ? 'YouTube API quota is full for today. Paste links instead.'
   : /key/i.test(e.reason + e.message) ? 'YouTube rejected the API key. Check Google & YouTube in Settings.'
   : e.status === 401 || e.status === 403 ? 'Google permission was denied. Check YouTube Data API v3 and test users in Google Cloud.'
   : 'YouTube request failed: ' + e.message;
@@ -1638,6 +1663,12 @@ function renderGoogle() {
 if (!VIEWER && S.set.clientId) ensureGsi();
 
 async function ytSearch(q, n) {
+  if (hasYtApi()) try { return await keySearch(q, n); } catch (e) { if (!FINDER) throw e; }
+  const r = await finder(q).catch(() => ({songs: [], why: 'down'}));
+  if (r.why && !r.songs.length) throw Object.assign(new Error(FOUND[r.why]), {reason: 'booth'});
+  return Object.assign(r.songs.slice(0, n), {note: FOUND[r.why]});
+}
+async function keySearch(q, n) {
   const j = await api('search', {part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: n, q});
   let items = (j.items || []).map(x => ({id: x.id && x.id.videoId, title: unent(x.snippet.title), author: unent(x.snippet.channelTitle), dur: '', secs: 0})).filter(x => VALID.test(x.id || ''));
   if (items.length) {
@@ -1750,7 +1781,7 @@ async function appleToYouTube(r) {
   const m = await appleMeta(r.id, r.cc);
   if (!m) { toast('Couldn’t read that Apple Music link.'); return null; }
   const q = [m.artist, m.track].filter(Boolean).join(' ');
-  if (!hasYtApi()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Apple Music links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
+  if (!canSearch()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Apple Music links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(q)}); return null; }
   try {
     const best = await ytPickBest(q);
     if (best) return best;
@@ -1761,7 +1792,7 @@ async function spotifyToYouTube(r) {
   const m = await spotifyMeta(r.id);
   if (!m) { toast('Couldn’t read that Spotify link.'); return null; }
   const label = [m.artist, m.track].filter(Boolean).join(' ');
-  if (!hasYtApi()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Spotify links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(label)}); return null; }
+  if (!canSearch()) { toast(`That’s “${m.track}”. Connect Google or save a YouTube key in Settings to match Spotify links.`, {label: 'Find on YouTube Music', href: 'https://music.youtube.com/search?q=' + encodeURIComponent(label)}); return null; }
   try {
     const best = await ytPickBest(m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`);
     if (best) return best;
@@ -1797,18 +1828,19 @@ async function importPlaylist(list, quiet) {
   return ids.filter(id => VALID.test(id || ''));
 }
 let results = [], resMode = '', sugItems = [], sugIdx = -1, sugSeq = 0, sugT = 0;
-function renderSuggest(q, list) {
+const hostActs = i => `<button class="btn sm" type="button" data-i="${i}" data-a="next">Play next</button><button class="btn sm go" type="button" data-i="${i}" data-a="add">Add</button>`;
+function renderSuggest(list, head) {
   const ul = $('#results');
-  sugItems = list; sugIdx = -1; resMode = 'suggest';
+  results = sugItems = list; sugIdx = -1; resMode = 'suggest';
   if (!list.length) { ul.hidden = true; ul.innerHTML = ''; return; }
   ul.hidden = false;
-  ul.innerHTML = list.map((s, i) => `<li class="srow" role="option" aria-selected="false" data-sug="${i}">${IC.search}<span>${esc(s)}</span><small>${hasYtApi() ? 'Search' : 'Select'}</small></li>`).join('')
-    + `<li class="rfoot"><small>YouTube suggestions</small><button class="btn sm quiet" type="button" data-a="close">Close</button></li>`;
+  ul.innerHTML = (head ? `<li class="rhead">${esc(head)}</li>` : '') + list.map((s, i) => s.id ? songRow(s, i, hostActs(i), 'data-sug') : `<li class="srow" role="option" aria-selected="false" data-sug="${i}">${IC.search}<span>${esc(s)}</span><small>${canSearch() ? 'Search' : 'Select'}</small></li>`).join('')
+    + `<li class="rfoot">${FROM}<button class="btn sm quiet" type="button" data-a="close">Close</button></li>`;
 }
 function moveSuggest(delta) {
   if (resMode !== 'suggest' || !sugItems.length) return false;
   sugIdx = (sugIdx + delta + sugItems.length) % sugItems.length;
-  $('#results').querySelectorAll('.srow').forEach((el, i) => {
+  $('#results').querySelectorAll('[data-sug]').forEach((el, i) => {
     const on = i === sugIdx; el.setAttribute('aria-selected', on);
     if (on) safe(() => el.scrollIntoView({block: 'nearest'}));
   });
@@ -1820,21 +1852,20 @@ function renderSearchSetup(q, note) {
 }
 async function search(q) {
   clearTimeout(sugT); sugSeq++;
-  if (!hasYtApi()) { renderSearchSetup(q); return; }
+  if (!canSearch()) { renderSearchSetup(q); return; }
   const ul = $('#results'); resMode = 'search'; ul.hidden = false; ul.innerHTML = '<li class="rnote">Searching YouTube…</li>';
-  try { results = await ytSearch(q, 8); renderResults(); }
+  const seq = sugSeq;
+  try { const found = await ytSearch(q, 8); if (seq !== sugSeq) return; results = found; renderResults(); }
   catch (e) {
-    if (/key/i.test(e.reason + e.message) || e.status === 400 || e.status === 403) renderSearchSetup(q, apiErr(e));
+    if (seq !== sugSeq) return;
+    if (e.reason === 'booth' || /key/i.test(e.reason + e.message) || e.status === 400 || e.status === 403) renderSearchSetup(q, apiErr(e));
     else { ul.hidden = true; toast(apiErr(e)); }
   }
 }
 function renderResults() {
   const ul = $('#results'); resMode = 'search';
   if (!results.length) { ul.innerHTML = '<li class="rnote">No playable results. Try other words.</li><li class="rfoot"><span></span><button class="btn sm" type="button" data-a="close">Close</button></li>'; return; }
-  ul.innerHTML = results.map((r, i) => {
-    const nm = names(r), sub = [nm.artist, r.dur].filter(Boolean).join(' · ');
-    return `<li class="row"><img class="th" src="${thumb(r.id)}" alt="" loading="lazy"><div class="meta"><b>${esc(nm.song)}</b><span>${esc(sub)}</span></div><div class="acts"><button class="btn sm" type="button" data-i="${i}" data-a="next">Play next</button><button class="btn sm go" type="button" data-i="${i}" data-a="add">Add</button></div></li>`;
-  }).join('') + '<li class="rfoot"><small>YouTube</small><button class="btn sm" type="button" data-a="close">Close</button></li>';
+  ul.innerHTML = (results.note ? `<li class="rnote">${esc(results.note)}</li>` : '') + results.map((r, i) => songRow(r, i, hostActs(i))).join('') + `<li class="rfoot">${FROM}<button class="btn sm" type="button" data-a="close">Close</button></li>`;
 }
 const hideResults = () => { clearTimeout(sugT); sugSeq++; results = []; sugItems = []; sugIdx = -1; resMode = ''; $('#results').hidden = true; $('#results').innerHTML = ''; };
 
@@ -2605,11 +2636,11 @@ function renderInvite() {
   $('#invPause').checked = party.paused; $('#invLimit').value = String(party.limit); $('#invCrowd').checked = party.crowd;
   $('#invCrates').hidden = !party.crates.length;
   $('#invCrateList').innerHTML = party.crates.map(c => `<li><span><b>${esc(c.by || 'A guest')}</b>, ${c.ids.length} song${c.ids.length === 1 ? '' : 's'}</span><button class="ib" type="button" data-cr="${esc(c.r)}" title="Remove this playlist" aria-label="Remove ${esc(c.by || 'this guest')}’s playlist">${IC.x}</button></li>`).join('');
-  const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
+  const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !FINDER && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
   const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'taken' ? ['down', 'New phones can’t join. Close the party and open it again.'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (here().length ? `${here().length} phone${here().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
   const mn = $('#invMatchNote');
-  if (mn) mn.textContent = hasYtApi() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
+  if (mn) mn.textContent = canSearch() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
   $('#invLocal').hidden = !(location.protocol === 'file:' || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(location.hostname));
 }
 
@@ -2633,6 +2664,7 @@ function playStarter() {
 
 /* guest side: a phone page with no players */
 const G = Object.assign({g: '', key: null, pub: '', n: '', room: '', reqs: [], votes: [], crate: null, hs: ''}, store.get('guest', {}) || {});
+let gAfter = null, gByLink = false; // a song picked before this phone was in; the search server had no answer, so this song needs its link
 let GS = {q: 0, st: 'wait', l: 2, s: false, now: null, up: [], w: new Map(), x: new Map(), c: new Map(), cr: false}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now(), gSug = [], gSugIdx = -1, gSugSeq = 0, gSugT = 0;
 const saveG = () => store.set('guest', G);
 const WHY = {nolist: 'Couldn’t open that playlist. Make sure it is public, then paste it again.', paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.', nomatch: 'Couldn’t find a playable match on YouTube. Try pasting a YouTube link.', nolookup: 'The host hasn’t turned on song matching yet. Paste a YouTube link instead.', spent: 'Song search is used up for today. Paste a YouTube link instead.', searches: 'You’ve used your song searches. Paste a YouTube link instead.'};
@@ -2804,6 +2836,7 @@ function applyState(d) {
   if (typeof d.hs === 'string' && d.hs) G.hs = d.hs.split(',').filter(i => VALID.test(i)).slice(0, 30).join();
   if (d.st === 'closed') { gSub.close(); clearInterval(gTick); if (gRtc) { const pc = gRtc.pc; gRtc = gDc = null; safe(() => pc.close()); } }
   gConnect();
+  if (gAfter) { const a = gAfter; gAfter = null; guestAdd(...a); }
   if (Date.now() - (gMsg.at || 0) > 4000) gMsg(''); // a note about an earlier try goes stale once the queue moves
   renderGuest();
 }
@@ -2820,11 +2853,23 @@ function reqStatus(q) {
   return ['send', Date.now() - q.at > 20000 ? 'Not confirmed yet. The host’s screen may be asleep.' : (VALID.test(q.i || '') ? 'Sending…' : 'Finding on YouTube…')];
 }
 function hideGSuggest() { clearTimeout(gSugT); gSugSeq++; gSug = []; gSugIdx = -1; const ul = $('#gResults'); if (ul) { ul.hidden = true; ul.innerHTML = ''; } }
-function renderGSuggest(list) {
+function renderGSuggest(list, head) {
   const ul = $('#gResults'); gSug = list; gSugIdx = -1;
   if (!list.length) { ul.hidden = true; ul.innerHTML = ''; return; }
   ul.hidden = false;
-  ul.innerHTML = list.map((s, i) => `<li class="srow" role="option" aria-selected="false" data-gsug="${i}">${IC.search}<span>${esc(s)}</span><small>${GS.s ? 'Add' : 'Find'}</small></li>`).join('');
+  ul.innerHTML = (head ? `<li class="rhead">${esc(head)}</li>` : '') + list.map((s, i) => s.id ? songRow(s, i, '<button class="btn sm go" type="button">Add</button>', 'data-gsug') : `<li class="srow" role="option" aria-selected="false" data-gsug="${i}">${IC.search}<span>${esc(s)}</span><small>${FINDER ? 'Search' : GS.s ? 'Add' : 'Find'}</small></li>`).join('') + (FINDER ? `<li class="rfoot">${FROM}</li>` : '');
+}
+const gPick = pick => { if (pick.id) { $('#gq').blur(); guestAdd('https://youtu.be/' + pick.id, names(pick).song); } else { $('#gq').value = pick; gSearch(pick); } };
+/* the phone asks the search server itself. If that can't answer, the host's own key may, or the way through YouTube Music */
+async function gSearch(v) {
+  if (!FINDER || parseLink(v)) { guestAdd(v); return; }
+  clearTimeout(gSugT); const seq = ++gSugSeq, ul = $('#gResults');
+  gMsg(''); gSug = []; ul.hidden = false; ul.innerHTML = '<li class="rnote">Searching YouTube…</li>';
+  const {songs, why} = await finder(v).catch(() => ({songs: [], why: 'down'}));
+  if (seq !== gSugSeq) return;
+  if (songs.length) renderGSuggest(songs.slice(0, 8), FOUND[why]);
+  else if (!why) ul.innerHTML = '<li class="rnote">No playable songs. Try other words.</li>';
+  else guestAdd(v);
 }
 function renderGuest() {
   const over = GS.st === 'closed', keep = G.hs ? G.hs.split(',') : [];
@@ -2852,9 +2897,10 @@ function renderGuest() {
   $('#gVoteHint').hidden = !GS.cr || G.votes.length > 0 || GS.up.filter(u => !u.x).length < 2;
   const waiting = mine.filter(([, s]) => s[0] === 'up' || s[0] === 'send').length;
   const go = $('#gGo'), field = $('#gq');
-  field.placeholder = GS.s ? 'Song name or link' : 'Paste a song link'; $('#gFindRow').hidden = GS.s;
-  $('#gHint').innerHTML = GS.s ? 'Type any song and artist, or paste a link from YouTube Music, Spotify or Apple Music. YouTube playlists work too.' : T.gHint[PLAT] + ' Playlists work too.';
-  go.textContent = !field.value.trim() && navigator.clipboard && navigator.clipboard.readText ? T.gPaste : 'Add';
+  const byName = GS.s || !!FINDER;
+  field.placeholder = byName ? 'Song name or link' : 'Paste a song link'; $('#gFindRow').hidden = byName && !gByLink;
+  $('#gHint').innerHTML = byName ? 'Type any song and artist, or paste a link from YouTube Music, Spotify or Apple Music. YouTube playlists work too.' : T.gHint[PLAT] + ' Playlists work too.';
+  go.textContent = !field.value.trim() && navigator.clipboard && navigator.clipboard.readText ? T.gPaste : FINDER && field.value.trim() && !parseLink(field.value) ? 'Search' : 'Add';
   go.disabled = field.disabled = GS.st === 'paused' || !ROOM || !CRYPTO;
   const lost = GS.q === 0 && Date.now() - gStart > 10000;
   txt($('#gConn'), gConn === 'link' ? 'This link isn’t complete. Scan the code on the host’s screen again.'
@@ -2867,7 +2913,7 @@ function renderGuest() {
     : GS.st === 'paused' ? 'The host has paused requests for now.'
     : GS.q ? `You can have ${GS.l} song${GS.l === 1 ? '' : 's'} waiting at a time${waiting ? `. You have ${waiting}.` : '.'}` : 'Connecting…');
 }
-async function guestAdd(text) {
+async function guestAdd(text, title) {
   const v = String(text || '').trim(); if (!v) return;
   hideGSuggest();
   const r0 = parseLink(v);
@@ -2875,14 +2921,20 @@ async function guestAdd(text) {
   if (r0 && (r0.type === 'amalbum' || r0.type === 'spalbum')) { gMsg('Only YouTube playlists work here. Paste one of those, or a single song.', true); return; }
   if (r0 && (r0.type === 'spshort' || r0.type === 'spotify')) { gMsg('Open that short Spotify link first, or type the song and artist name directly.', true); return; }
   if (GS.st === 'paused') { gMsg('The host has paused requests for now.', true); return; }
-  if (!GS.q) { gMsg('Still joining the party. Try again in a moment.', true); return; }
+  if (!GS.q) { gAfter = [v, title]; gMsg('Still joining the party. Your song goes in as soon as you’re in.'); return; }
   if (!r0 || r0.type !== 'yt') {
+    if (FINDER && r0) {
+      gMsg('Finding that song on YouTube…');
+      const m = r0.type === 'sp' ? await spotifyMeta(r0.id) : await appleMeta(r0.id, r0.cc), hit = m && await ytPickBest(m.artist ? `${m.artist} ${m.track}` : `${m.track} official audio`).catch(() => null);
+      gMsg(''); if (hit) { guestAdd('https://youtu.be/' + hit.id, names(hit).song); return; }
+    }
     if (!GS.s) {
       let label = plain(v, 80);
       if (r0 && r0.type === 'sp') { const m = await spotifyMeta(r0.id); if (m) label = [m.artist, m.track].filter(Boolean).join(' '); }
       else if (r0 && r0.type === 'am') { const m = await appleMeta(r0.id, r0.cc); if (m) label = [m.artist, m.track].filter(Boolean).join(' '); }
       $('#gFind').href = 'https://music.youtube.com/search?q=' + encodeURIComponent(label);
       $('#gFind').textContent = `Find “${label.slice(0, 32)}${label.length > 32 ? '…' : ''}” on YouTube Music`;
+      gByLink = true; renderGuest();
       gMsg('Tap the button below to copy the YouTube Music link for that song, then paste it here.', true);
       return;
     }
@@ -2893,10 +2945,11 @@ async function guestAdd(text) {
   if (id && GS.now && GS.now.i === id) { gMsg('That one is playing right now.', true); return; }
   if (id && GS.up.some(u => u.i === id && !u.x)) { gMsg('That one is already waiting.', true); return; }
   if (pending >= GS.l) { gMsg(`You have ${pending} song${pending === 1 ? '' : 's'} waiting. Add another once one plays.`, true); return; }
-  if (Date.now() - gLast < 3000) { gMsg('One moment…'); return; }
+  const wait = gLast + 3000 - Date.now();
+  if (wait > 0) { gMsg('One moment…'); if (!title) return; await new Promise(res => setTimeout(res, wait)); }
   gLast = Date.now();
   const qStr = !r0 ? plain(v, 80) : '';
-  const q = {r: rnd(8), z: rnd(16), i: id, q: qStr, sp: r0 && r0.type === 'sp' ? r0.id : '', am: r0 && r0.type === 'am' ? r0.id : '', at: Date.now(), t: qStr, seen: ''};
+  const q = {r: rnd(8), z: rnd(16), i: id, q: qStr, sp: r0 && r0.type === 'sp' ? r0.id : '', am: r0 && r0.type === 'am' ? r0.id : '', at: Date.now(), t: title || qStr, seen: ''};
   G.reqs.unshift(q); G.reqs = G.reqs.slice(0, 20); saveG();
   $('#gq').value = ''; $('#gFind').textContent = 'Find a song on YouTube Music'; $('#gFind').href = 'https://music.youtube.com/'; gMsg(''); renderGuest();
   const payload = {v: 1, k: 'add', g: G.g, r: q.r, n: G.n, h: await dropHash(q.z), ...(id ? {i: id} : r0 && r0.type === 'sp' ? {sp: r0.id} : r0 && r0.type === 'am' ? {am: r0.id, cc: r0.cc} : {q: qStr})};
@@ -2915,20 +2968,26 @@ if (GUEST) {
     const f = $('#gq');
     if (!f.value.trim()) {
       try { f.value = await navigator.clipboard.readText(); } catch {}
-      if (!f.value.trim()) { f.focus(); gMsg(GS.s ? 'Type a song name or paste a link.' : 'Tap the field and paste the song link.'); return; }
+      if (!f.value.trim()) { f.focus(); gMsg(GS.s || FINDER ? 'Type a song name or paste a link.' : 'Tap the field and paste the song link.'); return; }
     }
-    guestAdd(f.value);
+    gSearch(f.value.trim());
   });
+  const gOffer = async () => {
+    const seq = ++gSugSeq, list = await popular();
+    if (seq === gSugSeq && list.length && !$('#gq').value.trim() && document.activeElement === $('#gq')) renderGSuggest(list, 'Popular right now');
+  };
+  $('#gq').addEventListener('focus', () => { if (!$('#gq').value.trim()) gOffer(); });
   $('#gq').addEventListener('input', () => {
-    gMsg(''); renderGuest();
+    gByLink = false; gMsg(''); renderGuest();
     const v = $('#gq').value.trim();
     $('#gFind').href = v && !parseLink(v) ? 'https://music.youtube.com/search?q=' + encodeURIComponent(v) : 'https://music.youtube.com/';
     clearTimeout(gSugT);
+    if (!v && FINDER) { hideGSuggest(); gOffer(); return; }
     if (v.length < 2 || parseLink(v) || /^(https?:\/\/|youtu\.be\/)/i.test(v)) { hideGSuggest(); return; }
     const seq = ++gSugSeq;
     gSugT = setTimeout(async () => {
-      const list = await ytSuggest(v);
-      if (seq === gSugSeq && document.activeElement === $('#gq')) renderGSuggest(list.slice(0, 5));
+      const list = await offer(v);
+      if (seq === gSugSeq && document.activeElement === $('#gq')) renderGSuggest(FINDER ? list : list.slice(0, 5));
     }, 160);
   });
   $('#gq').addEventListener('keydown', e => {
@@ -2937,17 +2996,16 @@ if (GUEST) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       gSugIdx = (gSugIdx + (e.key === 'ArrowDown' ? 1 : -1) + gSug.length) % gSug.length;
-      $('#gResults').querySelectorAll('.srow').forEach((el, i) => el.setAttribute('aria-selected', i === gSugIdx));
+      $('#gResults').querySelectorAll('[data-gsug]').forEach((el, i) => el.setAttribute('aria-selected', i === gSugIdx));
     } else if (e.key === 'Enter' && gSugIdx >= 0) {
-      e.preventDefault(); const pick = gSug[gSugIdx]; $('#gq').value = pick; guestAdd(pick);
+      e.preventDefault(); gPick(gSug[gSugIdx]);
     }
   });
   $('#gResults').addEventListener('click', e => {
     const li = e.target.closest('li[data-gsug]'); if (!li) return;
-    const pick = gSug[+li.dataset.gsug]; if (!pick) return;
-    $('#gq').value = pick; guestAdd(pick);
+    const pick = gSug[+li.dataset.gsug]; if (pick) gPick(pick);
   });
-  document.addEventListener('click', e => { if (!e.target.closest('.gsec')) hideGSuggest(); });
+  document.addEventListener('click', e => { if (e.target.isConnected && !e.target.closest('.gsec')) hideGSuggest(); }); // a tapped suggestion is gone by now: its songs replaced it
   $('#gName').addEventListener('change', e => { const n = plain(e.target.value, 20); e.target.value = n; if (n !== G.n) { G.n = n; saveG(); gSendName(); } });
   $('#gMine').addEventListener('click', async e => {
     if (e.target.closest('[data-cx]')) { G.crate = null; renderGuest(); return; }
@@ -3460,7 +3518,7 @@ qlist.addEventListener('drop', e => {
 qlist.addEventListener('dragend', () => { dragU = null; renderQueue(); });
 
 $('#results').addEventListener('click', e => {
-  const s = e.target.closest('li[data-sug]');
+  const s = e.target.closest('li.srow');
   if (s) {
     const q = sugItems[+s.dataset.sug];
     if (q) { $('#q').value = q; search(q); }
@@ -3524,17 +3582,24 @@ $('#llist').addEventListener('submit', e => {
 });
 $('#hlist').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const t = S.history[+b.dataset.i]; if (t) addTracks([t], false); });
 
+const offerHits = async () => {
+  const seq = ++sugSeq, list = await popular();
+  if (seq === sugSeq && list.length && !$('#q').value.trim() && document.activeElement === $('#q')) renderSuggest(list, 'Popular right now');
+};
+$('#q').addEventListener('focus', () => { if (!$('#q').value.trim() && !resMode) offerHits(); });
 $('#q').addEventListener('input', () => {
   const v = $('#q').value.trim();
   clearTimeout(sugT);
+  txt($('#addf .btn'), canSearch() && v && !parseLink(v) ? 'Search' : 'Add');
+  if (!v && FINDER) { hideResults(); offerHits(); return; }
   if (v.length < 2 || parseLink(v) || /^(https?:\/\/|youtu\.be\/)/i.test(v)) {
     if (resMode === 'suggest') hideResults();
     return;
   }
   const seq = ++sugSeq;
   sugT = setTimeout(async () => {
-    const list = await ytSuggest(v);
-    if (seq === sugSeq && document.activeElement === $('#q')) renderSuggest(v, list);
+    const list = await offer(v);
+    if (seq === sugSeq && document.activeElement === $('#q')) renderSuggest(list);
   }, 150);
 });
 $('#q').addEventListener('keydown', e => {
@@ -3544,7 +3609,8 @@ $('#q').addEventListener('keydown', e => {
   else if (e.key === 'ArrowUp' && moveSuggest(-1)) e.preventDefault();
   else if (e.key === 'Enter' && sugIdx >= 0) {
     e.preventDefault();
-    const q = sugItems[sugIdx]; $('#q').value = q; search(q);
+    const q = sugItems[sugIdx];
+    if (q.id) $('#results').querySelector(`button[data-i="${sugIdx}"][data-a=add]`).click(); else { $('#q').value = q; search(q); }
   }
 });
 document.addEventListener('click', e => {
@@ -3555,7 +3621,7 @@ $('#addf').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('#q'), v = q.value.trim(); if (!v) return;
   const saw = await addFromText(v, false);
-  if (saw) { q.value = ''; hideResults(); } else search(v);
+  if (saw) { q.value = ''; txt($('#addf .btn'), 'Add'); hideResults(); } else search(v);
 });
 document.addEventListener('paste', e => {
   if (VIEWER) return;
@@ -3633,7 +3699,7 @@ $('#fillf').addEventListener('submit', async e => {
 });
 function updateHint() {
   $('#q').placeholder = 'Search or paste a song link';
-  $('#addHint').innerHTML = T.hint[PLAT] + (hasYtApi() ? ' Type any song or artist to search YouTube.' : ' Or type a song name.');
+  $('#addHint').innerHTML = T.hint[PLAT] + (canSearch() ? ' Type any song or artist to search YouTube.' : ' Or type a song name.');
   if (!S.queue.length) renderQueue();
   if (party.room) publishSoon(400); else renderInvite();
 }
