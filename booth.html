@@ -2160,8 +2160,9 @@ if (!/^[0-9a-z]{24}$/.test(party.room) || !party.jwk) party.room = '';
 party.limit = Math.min(5, Math.max(1, Math.round(+party.limit) || 2));
 if (!Array.isArray(party.x)) party.x = [];
 party.crates = (Array.isArray(party.crates) ? party.crates : []).filter(c => c && Array.isArray(c.ids) && c.ids.length);
+party.olds = (Array.isArray(party.olds) ? party.olds : []).filter(o => o && /^[0-9a-z]{24}$/.test(o.room) && o.jwk && o.pub).slice(-4);
 let aside = true; // until this tab holds the party's lock
-const saveParty = () => { if (!aside) store.set('party', party); };
+const saveParty = () => { if (!aside) store.set('party', {...party, folk: [...folk], out: [...kicked]}); };
 const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(true) : new Promise(res => {
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 2500);
   navigator.locks.request('booth-party', {signal: ac.signal}, () => { clearTimeout(tm); res(true); return new Promise(f => { claim.free = f; }); }).catch(() => { claim.p = null; res(false); });
@@ -2169,7 +2170,7 @@ const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(tru
 const unclaim = () => { aside = true; if (claim.free) claim.free(); claim.p = claim.free = null; };
 const relayBase = () => relayOk(S.set.relay);
 let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '', partySid = 0, turning = null, folkSig = '';
-const seenMsg = new Set(), rate = new Map(), folk = new Map(), kicked = new Set(), moving = new Set(), olds = []; // folk: everyone who joined, in the order they came, with their names. moving: on the way to a new code. olds: earlier codes of this party
+const seenMsg = new Set(), rate = new Map(), folk = new Map(), kicked = new Set(), moving = new Map(), olds = []; // folk: everyone who joined, in the order they came, with their names. moving: on the way to a new code. olds: earlier codes of this party
 const here = () => { const near = new Set(openPeers().map(x => x.key)); return [...folk.keys()].filter(g => near.has(g) || moving.has(g)); };
 const sameParty = (p, g) => !!(P && P.sid === p.sid && !kicked.has(g));
 async function openParty() {
@@ -2178,7 +2179,7 @@ async function openParty() {
   aside = false;
   const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
-  Object.assign(party, {room: b32(await sha(pub)).slice(0, 24), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64(pub), seq: 0, last: '', at: Math.floor(Date.now() / 1000), paused: false, x: [], crates: []});
+  Object.assign(party, {room: b32(await sha(pub)).slice(0, 24), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64(pub), seq: 0, last: '', at: Math.floor(Date.now() / 1000), paused: false, x: [], crates: [], olds: [], folk: [], out: []});
   saveParty(); await connectParty(); renderInvite();
 }
 async function connectParty() {
@@ -2187,24 +2188,30 @@ async function connectParty() {
     party.room = ''; renderInvite(); setNote('relay', '<b>Another Booth tab is running the party.</b> Use that tab, or close it and reload this one.', 'info'); return;
   }
   if (!party.room) { unclaim(); return; } // closed while waiting
+  for (const e of party.folk || []) if (Array.isArray(e) && GID.test(e[0])) folk.set(e[0], plain(e[1], 20));
+  for (const g of party.out || []) kicked.add(g);
   aside = false;
   try {
-    const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
-    const ch = await channel(party.room), tok = b32(await sha('booth/t/' + party.jwk.d)).slice(0, 16); if (!party.room) { unclaim(); return; } // closed while waiting
-    answerAt({ch, priv, pub: party.pub, base: relayBase(), sid: ++partySid}, tok, party.last || party.at); renderInvite();
-    lastPub = ''; publishSoon(500);
+    const room = party.room, base = relayBase(), sid = ++partySid;
+    const line = async o => ({ch: await channel(o.room), tok: b32(await sha('booth/t/' + o.jwk.d)).slice(0, 16), priv: await crypto.subtle.importKey('jwk', o.jwk, ECDSA, false, ['sign']), pub: o.pub, base, sid});
+    const [p, ...before] = await Promise.all([{...party}, ...party.olds].map(line));
+    if (party.room !== room) { if (!party.room) unclaim(); return; } // closed while waiting
+    answerAt(p, party.last || party.at); for (const x of before) answerAt(x, Math.floor(Date.now() / 1000), true);
+    renderInvite(); lastPub = ''; publishSoon(500);
   } catch { party.room = ''; saveParty(); P = null; unclaim(); renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
 }
-function answerAt(p, tok, since) {
-  const st = x => { if (P === p) setRelay(x); }; P = p; relaySt = 'wait'; p.relay = p.base ? Relay(p.base) : Meet();
-  p.sub = p.relay.meet ? p.relay.join(p.ch.tq, tok, m => onMeet(p, m), st) : p.relay.sub(p.ch.tq, since, (...m) => onGuest(p, ...m), st);
+function answerAt(p, since, old) {
+  const st = x => { if (P === p) setRelay(x); }; p.relay = p.base ? Relay(p.base) : Meet();
+  if (old) { p.old = new Set(); olds.push(p); } else { P = p; relaySt = 'wait'; }
+  p.sub = p.relay.meet ? p.relay.join(p.ch.tq, p.tok, m => onMeet(p, m), st) : p.relay.sub(p.ch.tq, since, (...m) => onGuest(p, ...m), st);
 }
+const shut = p => { p.sub.close(); for (const pc of p.old) safe(() => pc.close()); p.old = null; };
 async function closeParty() {
-  const p = P, old = [...peers.values()], bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq}); P = null;
-  for (const x of olds.splice(0)) x.sub.close();
-  clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0; direct(bye); peers.clear();
-  Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: []}); saveParty();
+  const p = P, old = [...peers.values(), ...moving.values()], bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq}); P = turning = null;
+  olds.splice(0).forEach(shut);
+  clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0; direct(bye, old); peers.clear();
   for (const x of [seenMsg, rate, lookupBy, crateBy, far, folk, kicked, moving, inflightReq]) x.clear();
+  Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: [], olds: [], folk: [], out: []}); saveParty();
   lastPub = lastDir = ''; unclaim(); setRelay('off');
   if (!p) return;
   p.sub.close(); setTimeout(() => { for (const x of old) safe(() => x.pc.close()); }, 1500);
@@ -2216,27 +2223,31 @@ function changeCode() {
   return turning = turning || (async () => {
     const was = P, kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
     const room = b32(await sha(pub)).slice(0, 24), jwk = await crypto.subtle.exportKey('jwk', kp.privateKey), ch = await channel(room), tok = b32(await sha('booth/t/' + jwk.d)).slice(0, 16);
-    if (!was || P !== was) return;
-    Object.assign(party, {room, jwk, pub: b64(pub), last: ''}); saveParty(); // first, so a reload in the middle lands on the new code
+    if (!was || P !== was) return false;
+    Object.assign(party, {olds: [...party.olds, {room: party.room, jwk: party.jwk, pub: party.pub}].slice(-4), room, jwk, pub: b64(pub), last: ''}); saveParty(); // first, so a reload in the middle lands on the new code
     for (const x of peers.values()) if (!x.dc) setTimeout(() => safe(() => x.pc.close()), 15000); // these are still on their way in, and hear it in acceptPeer
-    openPeers().forEach((x, i) => { moving.add(x.key); setTimeout(() => { safe(() => x.dc.send(JSON.stringify({v: 1, mv: room}))); setTimeout(() => safe(() => x.pc.close()), 1500); }, i * 80); }); // not all at once: they all come back
-    clearTimeout(moving.t); moving.t = setTimeout(() => { moving.clear(); renderInvite(); }, 15000);
+    const stay = openPeers(); stay.forEach((x, i) => { moving.set(x.key, x); setTimeout(() => { // not all at once: they all come back
+      if (moving.get(x.key) !== x) return; // removed, or the party closed
+      safe(() => x.dc.send(JSON.stringify({v: 1, mv: party.room}))); setTimeout(() => safe(() => x.pc.close()), 1500);
+    }, i * 100); });
+    clearTimeout(moving.t); moving.t = setTimeout(() => { moving.clear(); renderInvite(); }, 15000 + stay.length * 100);
     peers.clear(); seenMsg.clear(); far.clear(); answers = []; lastPub = lastDir = ''; clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0;
-    if (!was.relay.meet) setTimeout(() => signed(was, JSON.stringify({v: 1, st: 'closed', q: ++party.seq})).then(m => post(was, m)).catch(() => {}), 5000); // a relay keeps the last word: it must not look open to the next one with the old code
-    was.old = new Set(); olds.push(was); if (olds.length > 4) olds.shift().sub.close();
-    answerAt({ch, priv: kp.privateKey, pub: party.pub, base: was.base, sid: was.sid}, tok, party.at);
+    if (!was.relay.meet) setTimeout(() => signed(was, JSON.stringify({v: 1, st: 'closed', mv: 1, q: ++party.seq})).then(m => post(was, m)).catch(() => {}), 5000); // a relay keeps the last word: it must not look open to the next one with the old code
+    was.old = new Set(); olds.push(was); if (olds.length > 4) shut(olds.shift());
+    answerAt({ch, tok, priv: kp.privateKey, pub: party.pub, base: was.base, sid: was.sid}, party.at);
     renderInvite(); stagePostAt = 0; postStage(); publishNow(); // now, not soon: the code may change again before that, and a phone that lands here needs a word to go on
+    return true;
   })().finally(() => { turning = null; });
 }
 /* whoever was here before hears the new code, whoever was removed hears it is over, a stranger hears nothing */
 function moved(p, pc, dc, id, yes) {
   if (P && P.sid === p.sid && folk.has(id)) safe(() => { if (yes) dc.send(yes); dc.send(JSON.stringify(kicked.has(id) ? {v: 1, st: 'closed', q: ++party.seq} : {v: 1, mv: party.room})); });
-  setTimeout(() => safe(() => pc.close()), 1500);
+  setTimeout(() => { if (p.old) p.old.delete(pc); safe(() => pc.close()); }, 1500);
 }
 /* somebody knocks at an earlier code */
 async function redirect(p, sdp, reply, g) {
-  if (!RTC || !P || P.sid !== p.sid || typeof sdp !== 'string' || !/^v=0/.test(sdp) || sdp.length > 8000 || p.old.size >= 12 || (g && !folk.has(g))) return;
-  const pc = new RTCPeerConnection(ICE), end = () => { p.old.delete(pc); safe(() => pc.close()); }; p.old.add(pc); setTimeout(end, 15000);
+  if (!RTC || !P || P.sid !== p.sid || typeof sdp !== 'string' || !/^v=0/.test(sdp) || sdp.length > 8000 || p.old.size >= 20 || (g && !folk.has(g))) return;
+  const pc = new RTCPeerConnection(ICE), end = () => { if (p.old) p.old.delete(pc); safe(() => pc.close()); }; p.old.add(pc); setTimeout(end, 15000);
   pc.ondatachannel = e => {
     const dc = e.channel; let asked = false;
     if (g) { if (dc.readyState === 'open') moved(p, pc, dc, g); else dc.onopen = () => moved(p, pc, dc, g); return; }
@@ -2246,15 +2257,15 @@ async function redirect(p, sdp, reply, g) {
       moved(p, pc, dc, d.id.slice(0, 16), await signed(p, JSON.stringify({v: 1, fp})));
     };
   };
-  try { await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(sdp)}); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc); await reply(pc); } catch { end(); }
+  try { await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(sdp)}); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc); if (!p.old) return; await reply(pc); } catch { end(); }
 }
 function removeGuest(g) {
   if (!P || !GID.test(g) || kicked.has(g)) return;
-  const peer = peers.get(g), name = folk.get(g); kicked.add(g); moving.delete(g);
+  const peer = peers.get(g) || moving.get(g), name = folk.get(g); kicked.add(g); moving.delete(g);
   for (const [r, gg] of inflightReq) if (gg === g) inflightReq.delete(r);
   const crateRs = new Set(party.crates.filter(c => c.g === g).map(c => c.r));
   party.crates = party.crates.filter(c => c.g !== g);
-  if (peek && D[peek].t && (D[peek].t.g === g || crateRs.has(D[peek].t.crate))) setPeek(false);
+  if (peek && D[peek].t && (D[peek].t.g === g || crateRs.has(D[peek].t.crate))) { const d = D[peek]; setPeek(false); d.t = null; d.loaded = null; }
   S.queue = S.queue.filter(t => t.g !== g && !crateRs.has(t.crate));
   for (const t of S.queue) if (t.v && t.v.includes(g)) t.v = t.v.filter(x => x !== g);
   for (const t of [...S.queue]) if (!t.err && !t.auto && t.v && t.v.length) lift(t);
@@ -2269,7 +2280,7 @@ function removeGuest(g) {
   toast(`${name || 'The guest'} is out. The party has a new code.`); changeCode();
 }
 /* a laptop that slept, or changed networks, meets its guests again at once */
-const remeet = () => { if (P && P.relay.meet) P.sub.wake(true); };
+const remeet = () => { if (P && P.relay.meet) for (const x of [P, ...olds]) x.sub.wake(true); };
 addEventListener('online', remeet);
 function setRelay(st) {
   relaySt = st; renderInvite();
@@ -2318,20 +2329,20 @@ const onMeet = (p, m) => {
   const reply = pc => p.relay.send('ANSWER', m.src, {sdp: {type: 'answer', sdp: pc.localDescription.sdp}, type: 'data', connectionId: String(o.connectionId).slice(0, 40)});
   if (p.old) redirect(p, o.sdp.sdp, reply); else acceptPeer(p, '', {s: o.sdp.sdp}, reply);
 };
-const meetFolk = g => { if (folk.has(g)) return; if (folk.size > 500) folk.delete(folk.keys().next().value); folk.set(g, ''); };
+const meetFolk = g => { if (folk.has(g)) return; if (folk.size > 500) folk.delete(folk.keys().next().value); folk.set(g, ''); saveParty(); };
 async function acceptPeer(p, g, o, reply) {
   const meet = !g; // through the meeting point, a phone says who it is once the line is open
   if (!RTC || typeof o.s !== 'string' || !/^v=0/.test(o.s) || o.s.length > (meet ? 8000 : 3000) || (!meet && !(Math.abs(Date.now() - o.a) < 120000))) return;
   const old = peers.get(g), now = Date.now(); if (old) { if (!(o.a > old.a)) return; old.gone(); }
   answers = answers.filter(t => now - t < 3600000);
-  const [hour, minute, open] = meet ? [Infinity, 80, 20] : [90, 20, 12];
+  const [hour, minute, open] = meet ? [Infinity, 80, 30] : folk.has(g) ? [300, 80, 20] : [90, 20, 12]; // everybody who was here comes back at once after a new code
   if (peers.size >= 60 || answers.length >= hour || answers.filter(t => now - t < 60000).length >= minute || [...peers.values()].filter(x => !x.dc).length >= open) { if (g) isFar(g); return; }
   const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, key: g || 'new ' + rnd(8), a: o.a, at: 0, sec: 0, n: 0}; peers.set(me.key, me); if (g) meetFolk(g); let off, seen = false, asked = false;
-  const gone = me.gone = () => { if (peers.get(me.key) !== me) return; peers.delete(me.key); safe(() => pc.close()); renderInvite(); if (!meet && P === p) isFar(me.key); };
+  const gone = me.gone = () => { safe(() => pc.close()); if (peers.get(me.key) !== me) return; peers.delete(me.key); renderInvite(); if (!meet && P === p) isFar(me.key); };
   pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) gone(); else if (pc.connectionState === 'disconnected') off = setTimeout(gone, 8000); };
   pc.ondatachannel = e => {
     if (seen) { safe(() => e.channel.close()); return; }
-    seen = true; const dc = e.channel; if (!meet) me.dc = dc;
+    seen = true; const dc = e.channel;
     const hello = () => { if (P !== p) return moved(p, pc, dc, me.key); me.dc = dc; far.delete(me.key); moving.delete(me.key); meetFolk(me.key); publishDirect(me); renderInvite(); };
     const prove = async text => {
       if (asked) return; asked = true;
@@ -2352,7 +2363,7 @@ async function acceptPeer(p, g, o, reply) {
       if (x.k === 'hi') { safe(() => dc.send('{"v":1}')); return; } // a phone that woke up checks that the line still works
       if (x.k === 'lamp') { me.lamp = x.on === 1; me.hold = false; return; }
       if (x.k === 'hold') { me.hold = me.lamp && x.on === 1; return; }
-      if (x.k === 'me') { if ((me.names = (me.names || 0) + 1) < 30) { folk.set(me.key, plain(x.n, 20)); renderInvite(); } return; }
+      if (x.k === 'me') { if ((me.names = (me.names || 0) + 1) < 30) { folk.set(me.key, plain(x.n, 20)); saveParty(); renderInvite(); } return; }
       if (x.k === 'fx') { if (now - me.at < 350) return; me.at = now; }
       fromGuest(p, {...x, g: me.key}, true); // the connection says who this is, not the message
     };
@@ -2662,7 +2673,7 @@ async function guestBoot() {
   gTick = setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail) || (G.crate && !GS.c.has(G.crate.r))) renderGuest(); }, 5000);
 }
 /* the phone's own line to the host. Without one, everything goes through the host's relay, or waits for the line if there is none */
-let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false, gLone = 0, gMoving = false;
+let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false, gLone = 0, gMoving = false, gWas = false, gLate = 0;
 const gNear = () => !!(gDc && gDc.readyState === 'open');
 const gSendName = () => { if (gNear()) safe(() => gDc.send(JSON.stringify({v: 1, k: 'me', r: rnd(8), n: G.n}))); };
 function moveRoom(room) {
@@ -2689,7 +2700,7 @@ async function gConnect() {
     if (me.answered && !sure) gStuck = true; if (meet && !sure && !me.answered) gLone++;
     if (!document.hidden) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
   };
-  const ready = () => { clearTimeout(off); gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); gSendName(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
+  const ready = () => { clearTimeout(off); gWas = true; gDc = dc; gTry = gNext = gLone = 0; gStuck = false; gSub.rest(); gSendName(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
   const take = async text => {
     if (over || gMoving || typeof text !== 'string' || text.length > 16000) return;
     if (!sure) { // the first word must be the host's own signature on this line
@@ -2784,6 +2795,7 @@ const crateText = c => { const n = GS.c.get(c.r); return n ? `${n} song${n === 1
 function applyState(d) {
   if (!d || typeof d !== 'object' || d.v !== 1 || !Number.isInteger(d.q) || d.q <= GS.q || GS.st === 'closed') return;
   if (!['open', 'paused', 'closed'].includes(d.st)) return;
+  if (d.mv === 1 && gWas && !gLate) { gLate = setTimeout(() => applyState(d), 15000); gTry = gNext = 0; gConnect(); return; } // the code changed while this phone slept: the host tells it the new one, or that it is out
   const item = o => o && typeof o === 'object' && VALID.test(o.i) ? {i: o.i, u: /^\w{1,12}$/.test(o.u) ? o.u : '', t: plain(o.t, 80), a: plain(o.a, 50), n: plain(o.n, 20), r: RID.test(o.r) ? o.r : '', g: typeof o.n === 'string', x: o.x === 1, c: typeof o.c === 'string' ? T.crate(plain(o.c, 20)) : '', v: Number.isInteger(o.v) && o.v > 0 ? Math.min(o.v, 999) : 0} : null;
   const pairs = (a, ok) => new Map((Array.isArray(a) ? a.slice(0, 40) : []).filter(e => Array.isArray(e) && RID.test(e[0]) && ok(e[1])));
   GS = {q: d.q, st: d.st, l: Number.isInteger(d.l) && d.l >= 1 && d.l <= 5 ? d.l : 2, s: d.s === 1, now: item(d.now),
@@ -3274,7 +3286,7 @@ const typing = el => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT'
 $('#themeBtn').addEventListener('click', () => applyTheme(curTheme() === 'dark' ? 'light' : 'dark'));
 $('#themeSeg').addEventListener('click', e => { const b = e.target.closest('button[data-theme-opt]'); if (b) applyTheme(b.dataset.themeOpt); });
 $('#mix').addEventListener('click', e => { if (!live && !nextUp()) { $('#q').focus(); return; } e.currentTarget.blur(); mixNow(); });
-$('#resume').addEventListener('click', () => { if (live) { safe(() => D[live].p.playVideo()); requestWake(); } $('#paused').hidden = true; });
+$('#resume').addEventListener('click', () => { if (live) { const d = D[live]; if (d.loaded) safe(() => d.p.playVideo()); else { d.rev = null; revive(d); } requestWake(); } $('#paused').hidden = true; });
 $('#stMix').addEventListener('click', () => mixNow());
 $('#stPP').addEventListener('click', togglePlay);
 $('#nowPP').addEventListener('click', togglePlay);
@@ -3644,7 +3656,7 @@ $('#invCrateList').addEventListener('click', e => {
 });
 $('#welGo').addEventListener('click', e => { if (party.room) playStarter(); else startParty(e.currentTarget); });
 $('#welHelp').addEventListener('click', () => openSheet(true));
-$('#invCode').addEventListener('click', () => changeCode().then(() => toast('The party has a new code. The phones that are here stay.'), () => toast('Couldn’t change the code. Try again.')));
+$('#invCode').addEventListener('click', () => changeCode().then(yes => yes && toast('The party has a new code. The phones that are here stay.'), () => toast('Couldn’t change the code. Try again.')));
 $('#invClose').addEventListener('click', e => twice(e.currentTarget, 'Tap again to close', async () => { await closeParty(); toast('The party is closed. Guests can’t add songs.'); }));
 $('#relayf').addEventListener('submit', e => {
   e.preventDefault();
