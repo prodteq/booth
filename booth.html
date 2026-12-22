@@ -734,8 +734,8 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
       <h3>Advanced</h3>
       <form class="set" id="relayf" autocomplete="off">
         <label for="relay">Guest relay</label>
-        <div class="add"><input id="relay" type="text" inputmode="url" placeholder="https://ntfy.sh" spellcheck="false"><button class="btn" type="submit">Save</button></div>
-        <p class="sub" style="margin:0">Guests’ requests travel encrypted through this ntfy server. Leave it empty for the free public one, or use your own. Applies the next time you open the party.</p>
+        <div class="add"><input id="relay" type="text" inputmode="url" placeholder="https://ntfy.example.com" spellcheck="false"><button class="btn" type="submit">Save</button></div>
+        <p class="sub" style="margin:0">Leave this empty: phones connect straight to this computer. If your network blocks that, enter the address of your own ntfy server, and requests travel through it, encrypted. ntfy.sh itself doesn’t accept web pages. Applies the next time you open the party.</p>
       </form>
     </section>
   </div>
@@ -748,7 +748,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
       <h3>Let guests add songs</h3>
       <p class="sub">Guests scan a code with their phone camera and search songs or paste links from YouTube Music, Spotify or Apple Music. No app, no sign-in. Each guest can have a couple of songs waiting, and theirs play before Booth’s Auto picks.</p>
       <div class="dbtns" style="margin-top:var(--s4)"><button class="btn go" type="button" id="invOpen">Open the party</button></div>
-      <p class="sub">Song requests and first names travel through <span id="invRelay">ntfy.sh</span>, a free public relay, encrypted so the relay can’t read them. When the network allows it, each phone then connects straight to this browser.</p>
+      <p class="sub" id="invHow"></p>
     </section>
     <div id="invOn" hidden>
       <section>
@@ -839,8 +839,8 @@ const fmt = s => { s = Math.max(0, Math.floor(Number(s) || 0)); return Math.floo
 const uid = () => Math.random().toString(36).slice(2, 10);
 const safe = f => { try { return f(); } catch { return undefined; } };
 const VALID = /^[\w-]{11}$/;
-/* a relay address: https, or plain http on this machine for a local ntfy */
-const relayOk = s => { try { const u = new URL(String(s || '').trim()); return (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) && !u.username && !u.password && !u.search && !u.hash ? (u.origin + u.pathname).replace(/\/+$/, '') : ''; } catch { return ''; } };
+/* a relay address: https, or plain http on this machine for a local ntfy. Not ntfy.sh: it takes no messages from other sites' pages */
+const relayOk = s => { try { const u = new URL(String(s || '').trim()); return u.hostname !== 'ntfy.sh' && (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) && !u.username && !u.password && !u.search && !u.hash ? (u.origin + u.pathname).replace(/\/+$/, '') : ''; } catch { return ''; } };
 /* guest mode: the invite link is this page with #p=<room>, and &r=<relay> when the host uses another relay */
 const HASH = new URLSearchParams(location.hash.slice(1)), GUEST = HASH.has('p');
 /* stage mode: this page opened as a second window (#stage) shows the room view, read-only */
@@ -848,7 +848,7 @@ const STAGEPOP = /^#stage\b/.test(location.hash);
 /* a viewer page plays nothing, takes no input and never saves over the host's queue */
 const VIEWER = GUEST || STAGEPOP;
 const ROOM = GUEST && /^[0-9a-z]{24}$/.test((HASH.get('p') || '').replace(/-/g, '')) ? HASH.get('p').replace(/-/g, '') : '';
-const RELAY = 'https://ntfy.sh', GRELAY = relayOk(HASH.get('r')) || RELAY;
+const GRELAY = relayOk(HASH.get('r'));
 /* first names and titles from other people: no control or direction characters, collapsed spaces, capped */
 const plain = (s, n) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '';
 const IOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1729,7 +1729,7 @@ async function importPlaylist(list, quiet) {
     box.appendChild(el); $('#ghost').appendChild(box);
     let p, done = false;
     const fin = ids => { if (done) return; done = true; clearTimeout(tm); try { p.destroy(); } catch {} box.remove(); res(ids || []); };
-    const tm = setTimeout(() => fin(safe(() => p.getPlaylist())), 12000);
+    const tm = setTimeout(() => fin(safe(() => p.getPlaylist())), 20000);
     p = new YT.Player(el, {width: 200, height: 200, playerVars: {playsinline: 1}, events: {
       onReady: () => { try { p.cuePlaylist({listType: 'playlist', list}); } catch { fin([]); } },
       onStateChange: () => { const ids = safe(() => p.getPlaylist()); if (ids && ids.length) fin(ids); },
@@ -2040,7 +2040,33 @@ async function unsign(ch, text) {
   } catch { return null; }
 }
 
-/* the relay: the only way guests and host reach each other. ntfy: POST to publish, server-sent events to listen.
+/* the meeting point: PeerJS's free public server passes a WebRTC offer and its answer between two browsers, and nothing else.
+   What follows goes over the direct line, where both sides prove who they are */
+const MEET = 'wss://0.peerjs.com/peerjs?key=peerjs';
+const Meet = () => {
+  let ws = null;
+  return {
+    meet: true,
+    send(type, dst, payload) { if (!ws || ws.readyState !== 1) throw new Error('offline'); ws.send(JSON.stringify({type, dst, payload})); },
+    join(id, tok, onMsg, onState) {
+      let dead = false, wait = 1500, tm;
+      const go = () => {
+        clearTimeout(tm); let up, beat; const w = ws = new WebSocket(`${MEET}&id=${id}&token=${tok}`);
+        const ok = () => { clearTimeout(up); if (ws === w && w.readyState === 1) { wait = 1500; onState('ok'); } };
+        w.onopen = () => { up = setTimeout(ok, 1500); beat = setInterval(() => safe(() => w.send('{"type":"HEARTBEAT"}')), 15000); }; // after a quick reload the server gives the place back without a word
+        w.onmessage = e => { const m = typeof e.data === 'string' && e.data.length < 20000 && safe(() => JSON.parse(e.data)); if (!m || ws !== w) return; if (m.type === 'OPEN') ok(); else onMsg(m); };
+        w.onclose = () => { clearTimeout(up); clearInterval(beat); if (ws !== w || dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
+      };
+      const rest = () => { clearTimeout(tm); const w = ws; ws = null; if (w) w.close(); };
+      go();
+      return {close() { dead = true; rest(); }, rest, wake() { if (!dead && (!ws || ws.readyState > 1)) { wait = 1500; go(); } }};
+    }
+  };
+};
+/* each end's certificate fingerprint, ours first. Signed by both sides, it ties a proof to this one line */
+const prints = pc => [pc.localDescription, pc.remoteDescription].map(d => (/^a=fingerprint:(.+)$/m.exec(d.sdp) || ['', ''])[1].trim().toLowerCase());
+
+/* the relay, for hosts who set their own: it also carries phones that can't connect directly. ntfy: POST to publish, server-sent events to listen.
    Its public server caps a message at 4 KB and each address at 60 requests (one more every 5 s) and 250
    messages a day, and keeps messages 12 hours. Anything offering pub and sub can replace this. */
 const Relay = base => ({
@@ -2072,10 +2098,14 @@ if (!/^[0-9a-z]{24}$/.test(party.room) || !party.jwk) party.room = '';
 party.limit = Math.min(5, Math.max(1, Math.round(+party.limit) || 2));
 if (!Array.isArray(party.x)) party.x = [];
 party.crates = (Array.isArray(party.crates) ? party.crates : []).filter(c => c && Array.isArray(c.ids) && c.ids.length);
-let aside = false; // true when another tab runs the party
+let aside = true; // until this tab holds the party's lock
 const saveParty = () => { if (!aside) store.set('party', party); };
-const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(true) : new Promise(res => navigator.locks.request('booth-party', {signal: AbortSignal.timeout(2500)}, () => { res(true); return new Promise(f => claim.free = f); }).catch(() => { claim.p = null; res(false); })));
-const relayBase = () => relayOk(S.set.relay) || RELAY;
+const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(true) : new Promise(res => {
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 2500);
+  navigator.locks.request('booth-party', {signal: ac.signal}, () => { clearTimeout(tm); res(true); return new Promise(f => { claim.free = f; }); }).catch(() => { claim.p = null; res(false); });
+}));
+const unclaim = () => { if (claim.free) claim.free(); claim.p = claim.free = null; };
+const relayBase = () => relayOk(S.set.relay);
 let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '';
 const seenMsg = new Set(), rate = new Map();
 async function openParty() {
@@ -2090,30 +2120,31 @@ async function openParty() {
 async function connectParty() {
   if (!party.room || !CRYPTO) return;
   if (!await claim()) { // two tabs would answer the same phones and argue with each other
-    aside = true; party.room = ''; renderInvite(); setNote('relay', '<b>Another Booth tab is running the party.</b> Use that tab, or close it and reload this one.', 'info'); return;
+    party.room = ''; renderInvite(); setNote('relay', '<b>Another Booth tab is running the party.</b> Use that tab, or close it and reload this one.', 'info'); return;
   }
+  aside = false; if (!party.room) return;
   try {
     const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
-    P = {ch: await channel(party.room), priv, pub: party.pub, relay: Relay(relayBase())};
-    relaySt = 'wait'; renderInvite();
-    P.sub = P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
+    P = {ch: await channel(party.room), priv, pub: party.pub, relay: relayBase() ? Relay(relayBase()) : Meet()};
+    relaySt = 'wait'; renderInvite(); const p = P;
+    P.sub = P.relay.meet ? P.relay.join(P.ch.tq, b32(await sha('booth/t/' + party.jwk.d)).slice(0, 16), m => onMeet(p, m), setRelay) : P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
     lastPub = ''; publishSoon(500);
-  } catch { party.room = ''; saveParty(); P = null; renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
+  } catch { party.room = ''; saveParty(); P = null; unclaim(); renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
 }
 async function closeParty() {
   const p = P, old = [...peers.values()], bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq}); P = null;
   clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0; direct(bye); peers.clear();
   Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: []}); saveParty();
   for (const x of [seenMsg, rate, lookupBy, crateBy, far]) x.clear();
-  lastPub = lastDir = ''; if (claim.free) { claim.free(); claim.p = claim.free = null; } setRelay('off');
+  lastPub = lastDir = ''; unclaim(); setRelay('off');
   if (!p) return;
   p.sub.close(); setTimeout(() => { for (const x of old) safe(() => x.pc.close()); }, 1500);
-  await signed(p, bye).then(m => p.relay.pub(p.ch.ts, m)).catch(() => {});
+  if (!p.relay.meet) await signed(p, bye).then(m => p.relay.pub(p.ch.ts, m)).catch(() => {});
 }
 function setRelay(st) {
   relaySt = st; renderInvite();
   const host = esc(relayBase().replace(/^https?:\/\//, ''));
-  setNote('relay', !party.room ? null : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
+  setNote('relay', !party.room ? null : st === 'down' && !host ? '<b>New phones can’t join right now.</b> The server that introduces them isn’t answering. The music and the phones already here carry on, and Booth keeps trying.' : st === 'down' ? `<b>Guests can’t reach Booth right now.</b> The relay at ${host} isn’t answering. The music carries on, and Booth keeps trying.` : st === 'limit' ? `<b>The relay turned Booth away for now.</b> Its free limit is 250 messages a day per network. Guests may not see updates until it resets, or point Booth at your own relay in Settings.` : null, 'info');
 }
 /* a guest's request the host turned down, or a guest song the host removed: guests see why */
 const inflightReq = new Map();
@@ -2132,8 +2163,8 @@ function guestCount(g) {
   return S.queue.filter(q => q.g === g && !q.err).length + inf;
 }
 /* ---------- direct connections ----------
-   A phone that joins sends one offer through the relay and gets one signed answer. From then on it talks straight to
-   this browser: votes and reactions land at once and cost the relay nothing. A phone that can't connect stays on the relay. */
+   A phone that joins sends one offer, through the meeting point or the host's own relay, and gets one answer. From then on it
+   talks straight to this browser. With a relay, a phone that can't connect stays on the relay. */
 const RTC = 'RTCPeerConnection' in window, ICE = {iceServers: [{urls: 'stun:stun.l.google.com:19302'}]};
 const peers = new Map(); // guest id -> {pc, dc, at}
 const openPeers = () => [...peers.values()].filter(x => x.dc && x.dc.readyState === 'open');
@@ -2151,44 +2182,56 @@ const sdpMsg = async (w, pc, o) => { let m; for (const n of [8, 3, 1]) { m = awa
 let sent = [], answers = [];
 const post = (p, m) => { const now = Date.now(); sent = sent.filter(t => now - t < 3600000); sent.push(now); return p.relay.pub(p.ch.ts, m); };
 const far = new Set(); // guests that need the relay
-const isFar = g => { if (far.has(g)) return; if (far.size > 300) far.clear(); far.add(g); clearTimeout(pubT); pubT = 0; publishSoon(); };
-async function acceptPeer(p, g, o) {
-  if (!RTC || typeof o.s !== 'string' || o.s.length > 3000 || !(Math.abs(Date.now() - o.a) < 120000)) return;
-  const old = peers.get(g), now = Date.now(); if (old) { peers.delete(g); safe(() => old.pc.close()); }
+const isFar = g => { if (far.has(g)) return; if (far.size > 300) far.delete(far.values().next().value); far.add(g); clearTimeout(pubT); pubT = 0; publishSoon(); };
+const onMeet = (p, m) => {
+  const o = m.payload; if (m.type !== 'OFFER' || P !== p || typeof m.src !== 'string' || !o || !o.sdp) return;
+  acceptPeer(p, '', {s: o.sdp.sdp}, pc => p.relay.send('ANSWER', m.src, {sdp: {type: 'answer', sdp: pc.localDescription.sdp}, type: 'data', connectionId: String(o.connectionId).slice(0, 40)}));
+};
+async function acceptPeer(p, g, o, reply) {
+  const meet = !g; // through the meeting point, a phone says who it is once the line is open
+  if (!RTC || typeof o.s !== 'string' || !/^v=0/.test(o.s) || o.s.length > (meet ? 8000 : 3000) || (!meet && !(Math.abs(Date.now() - o.a) < 120000))) return;
+  const old = peers.get(g), now = Date.now(); if (old) { if (!(o.a > old.a)) return; old.gone(); }
   answers = answers.filter(t => now - t < 3600000);
-  if (peers.size >= 60 || answers.length >= 90 || answers.filter(t => now - t < 60000).length >= 20 || [...peers.values()].filter(x => !x.dc).length >= 12) return isFar(g);
-  answers.push(now);
-  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, at: 0, sec: 0, n: 0}; peers.set(g, me); let off;
-  const gone = () => { if (peers.get(g) !== me) return; peers.delete(g); safe(() => pc.close()); renderInvite(); };
+  const [hour, minute, open] = meet ? [400, 40, 20] : [90, 20, 12];
+  if (peers.size >= 60 || answers.length >= hour || answers.filter(t => now - t < 60000).length >= minute || [...peers.values()].filter(x => !x.dc).length >= open) { if (g) isFar(g); return; }
+  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, key: g || 'new ' + rnd(8), a: o.a, at: 0, sec: 0, n: 0}; peers.set(me.key, me); let off, seen = false, asked = false;
+  const gone = me.gone = () => { if (peers.get(me.key) !== me) return; peers.delete(me.key); safe(() => pc.close()); renderInvite(); if (!meet && P === p) isFar(me.key); };
   pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) gone(); else if (pc.connectionState === 'disconnected') off = setTimeout(gone, 8000); };
   pc.ondatachannel = e => {
-    if (me.dc) { safe(() => e.channel.close()); return; }
-    const dc = me.dc = e.channel;
-    const hello = () => { far.delete(g); publishDirect(me); renderInvite(); };
+    if (seen) { safe(() => e.channel.close()); return; }
+    seen = true; const dc = e.channel; if (!meet) me.dc = dc;
+    const hello = () => { me.dc = dc; far.delete(me.key); publishDirect(me); renderInvite(); };
+    const prove = async text => {
+      if (asked) return; asked = true;
+      const m = await unsign(p.ch, text), fp = prints(pc); if (!m || P !== p || !fp[0] || String(m.d.fp) !== [fp[1], fp[0]].join()) return gone();
+      const id = m.id.slice(0, 16), was = peers.get(id), yes = await signed(p, JSON.stringify({v: 1, fp})); if (P !== p || peers.get(me.key) !== me) return;
+      if (was) was.gone(); peers.delete(me.key); me.key = id; peers.set(id, me); safe(() => dc.send(yes)); hello();
+    };
     dc.onclose = gone;
     dc.onmessage = m => {
       if (typeof m.data !== 'string' || m.data.length > 2048 || P !== p) return;
       const now = Date.now(); if (now - me.sec > 1000) { me.sec = now; me.n = 0; }
       if (++me.n > 40) { if (me.n > 400) gone(); return; }
+      if (!me.dc) return prove(m.data);
       const x = safe(() => JSON.parse(m.data)); if (!x || typeof x !== 'object') return;
-      if (x.k === 'hi') return publishDirect(me); // a phone that woke up checks that the line still works
-      if (x.k === 'lamp') { me.lamp = party.crowd && x.on === 1; me.hold = false; return; }
+      if (x.k === 'hi') { safe(() => dc.send('{"v":1}')); return; } // a phone that woke up checks that the line still works
+      if (x.k === 'lamp') { me.lamp = x.on === 1; me.hold = false; return; }
       if (x.k === 'hold') { me.hold = me.lamp && x.on === 1; return; }
       if (x.k === 'fx') { if (now - me.at < 350) return; me.at = now; }
-      fromGuest(p, {...x, g}, true); // the connection says who this is, not the message
+      fromGuest(p, {...x, g: me.key}, true); // the connection says who this is, not the message
     };
-    if (dc.readyState === 'open') hello(); else dc.onopen = hello;
+    if (!meet) { if (dc.readyState === 'open') hello(); else dc.onopen = hello; }
   };
   try {
-    await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(o.s)});
+    await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(o.s)}); answers.push(now);
     await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
     if (P !== p) return gone();
-    await post(p, await sdpMsg(p, pc, {rt: 1, r: o.r}));
+    if (meet) reply(pc); else await post(p, await sdpMsg(p, pc, {rt: 1, r: o.r}));
   } catch { gone(); return; }
-  setTimeout(() => { if (!me.dc || me.dc.readyState !== 'open') { gone(); if (P === p) isFar(g); } }, 25000);
+  setTimeout(() => { if (!me.dc || me.dc.readyState !== 'open') gone(); }, meet ? 12000 : 25000);
 }
 /* phones that are lights: they get the level, the kick, how far the next song is in, and the drop */
-const lit = () => [...peers].filter(([, x]) => x.lamp && x.dc && x.dc.readyState === 'open');
+const lit = () => !party.crowd || S.set.tv !== 'cinema' || Date.now() - tvAt > 6000 ? [] : [...peers].filter(([, x]) => x.lamp && x.dc && x.dc.readyState === 'open');
 let mixW = 0, mixId = '', dropping = 0;
 function lamps(l, k) {
   const to = lit(); if (!to.length) return;
@@ -2211,6 +2254,7 @@ const crating = new Set(), crateBy = new Map();
 function addCrate(p, l, g, r, by) {
   const full = () => party.crates.length >= 12 && !party.crates.some(c => c.g === g), n = crateBy.get(g) || 0;
   if (full() || crating.size >= 4 || crating.has(g) || n >= 5) return refuse(r, 'busy');
+  if (crateBy.size > 300) crateBy.delete(crateBy.keys().next().value);
   crating.add(g); crateBy.set(g, n + 1);
   crateQ = crateQ.then(async () => { // one at a time: each opens a hidden player to read the list
     if (P !== p) return;
@@ -2247,20 +2291,21 @@ async function onGuest(text, id, time) {
   seenMsg.add(id); party.last = id; saveParty();
   const m = await unsign(p.ch, text); if (!m || P !== p) return;
   /* a copy of an old message, sent again by someone else, is late or already seen */
-  const d = m.d, g = m.id.slice(0, 16), once = [g, d.k, d.r, d.a].join(); if (!(Math.abs((time || Date.now() / 1000) * 1000 - d.a) < 600000) || seenMsg.has(once)) return;
+  const d = m.d, g = m.id.slice(0, 16), once = [g, d.k, d.r, d.a].join(); if (!(Math.abs((time || Date.now() / 1000) * 1000 - d.a) < 180000) || seenMsg.has(once)) return;
+  if (seenMsg.size > 4000) for (const k of [...seenMsg].slice(0, 2000)) seenMsg.delete(k);
   seenMsg.add(once); return fromGuest(p, {...d, g}, false);
 }
 async function fromGuest(p, o, near) {
   const {g, r} = o;
   if (o.v !== 1 || !GID.test(g) || !RID.test(r) || !['add', 'drop', 'up', 'fx', 'crate', 'rtc'].includes(o.k)) return;
   if (o.k === 'fx') { // near ones are paced by their connection; relay ones count below
-    if (!party.crowd || !Array.isArray(o.c) || o.c.length !== EMO.length || !o.c.every(n => Number.isInteger(n) && n >= 0 && n <= 9)) return;
+    if (!party.crowd || !Array.isArray(o.c) || o.c.length !== EMO.length || !o.c.every(n => Number.isInteger(n) && n >= 0 && n <= 9) || !o.c.some(Boolean)) return;
     if (near) return cheer(o.c, g);
   }
   const cap = near ? 40 : 6, who = (near ? '' : '~') + g; // counted apart, so a busy phone that lost its line can come back
   const now = Date.now(), hits = (rate.get(who) || []).filter(t => now - t < 60000);
   if (!rate.has(who) && rate.size > 300) for (const [k, v] of rate) if (!v.some(t => now - t < 60000)) rate.delete(k); // forget quiet guests, so made-up ids can't lock out new ones
-  if (!rate.has(who) && rate.size > 300) return;
+  if (!rate.has(who) && rate.size > 300) rate.delete(rate.keys().next().value);
   hits.push(now); rate.set(who, hits);
   if (hits.length > cap) { if ((o.k === 'add' || o.k === 'crate') && hits.length === cap + 1) refuse(r, 'busy'); return; }
   if (!near && o.k !== 'rtc') isFar(g);
@@ -2352,12 +2397,13 @@ function publishSoon(ms = 3000) {
   if (!P) return;
   const near = openPeers().length;
   if (near && !dirT) dirT = setTimeout(() => { dirT = 0; publishDirect(); }, 120);
-  if (pubT) return;
-  const hour = sent.filter(t => Date.now() - t < 3600000).length, pace = hour < 30 ? 0 : hour < 60 ? 30000 : 90000;
+  if (pubT || P.relay.meet) return;
+  const hour = sent.filter(t => Date.now() - t < 3600000).length, pace = hour < 30 ? 0 : hour < 60 ? 30000 : far.size ? 60000 : 90000;
   pubT = setTimeout(() => { pubT = 0; publishNow(); }, Math.max(ms, pace, !near ? 0 : far.size ? 15000 : 120000));
 }
 async function publishNow() {
   const p = P; if (!p) return;
+  if (p.relay.meet) return;
   const st = partyState(), sig0 = JSON.stringify(st);
   if (sig0 === lastPub) return;
   lastPub = sig0; party.seq++; saveParty();
@@ -2373,7 +2419,7 @@ async function publishNow() {
 const guestLink = () => {
   const u = new URL(location.href); u.search = ''; u.hash = '';
   if (u.pathname.endsWith('/')) u.pathname += 'booth.html';
-  return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (relayBase() !== RELAY ? '&r=' + encodeURIComponent(relayBase()) : '');
+  return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (relayBase() ? '&r=' + encodeURIComponent(relayBase()) : '');
 };
 function renderInvite() {
   if (GUEST) return;
@@ -2381,7 +2427,7 @@ function renderInvite() {
   $('#invOff').hidden = on; $('#invOn').hidden = !on;
   btn.querySelector('.lbl').textContent = on ? 'Guests' : 'Invite';
   btn.setAttribute('aria-label', on ? 'Guests: the party is open' : 'Invite guests');
-  $('#invRelay').textContent = relayBase().replace(/^https?:\/\//, '');
+  txt($('#invHow'), relayBase() ? `Song requests and first names travel through ${relayBase().replace(/^https?:\/\//, '')}, encrypted so the relay can’t read them. When the network allows it, each phone then connects straight to this browser.` : 'Phones find this computer through PeerJS’s free public server, then connect straight to it. Song requests and first names don’t pass through that server.');
   renderWelcome();
   if (!on) { qrFor = ''; $('#invQr').innerHTML = ''; $('#stQr').innerHTML = ''; return; }
   const link = guestLink();
@@ -2391,7 +2437,7 @@ function renderInvite() {
   $('#invCrates').hidden = !party.crates.length;
   $('#invCrateList').innerHTML = party.crates.map(c => `<li><span><b>${esc(c.by || 'A guest')}</b>, ${c.ids.length} song${c.ids.length === 1 ? '' : 's'}</span><button class="ib" type="button" data-cr="${esc(c.r)}" title="Remove this playlist" aria-label="Remove ${esc(c.by || 'this guest')}’s playlist">${IC.x}</button></li>`).join('');
   const n = S.queue.filter(t => t.g && !t.err).length, waiting = (n ? ` ${n} guest song${n === 1 ? '' : 's'} waiting.` : '') + (hasYtApi() && !lookupLeft() ? ' Guest song search is used up for today, so guests paste links.' : '');
-  const [cls, msg] = relaySt === 'down' ? ['down', 'Can’t reach the relay. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (openPeers().length ? `${openPeers().length} phone${openPeers().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
+  const [cls, msg] = relaySt === 'down' ? ['down', relayBase() ? 'Can’t reach the relay. Trying again…' : 'New phones can’t join right now. Trying again…'] : relaySt === 'limit' ? ['down', 'The relay’s free limit was reached. Guests may not get updates.'] : relaySt === 'wait' ? ['', 'Connecting…'] : party.paused ? ['ok', 'Paused. Guests can see what’s playing but can’t add songs.' + waiting] : ['ok', 'Open. ' + (openPeers().length ? `${openPeers().length} phone${openPeers().length === 1 ? '' : 's'} connected.` : 'Guests can add songs.') + waiting];
   $('#invState').innerHTML = `<span class="dot ${cls}"></span>${esc(msg)}`;
   const mn = $('#invMatchNote');
   if (mn) mn.textContent = hasYtApi() ? 'Guests can search by song name or paste YouTube, Spotify and Apple Music links.' : 'Connect Google or add a YouTube key in Settings to let guests search by song name and paste Spotify or Apple Music links.';
@@ -2433,46 +2479,68 @@ async function guestBoot() {
   $('#gName').value = G.n; $('#gHint').innerHTML = T.gHint[PLAT];
   if (!ROOM) { gConn = 'link'; renderGuest(); return; }
   if (!CRYPTO) { gConn = 'secure'; renderGuest(); return; }
-  gCh = await channel(ROOM); gRelay = Relay(GRELAY);
+  gCh = await channel(ROOM); gRelay = GRELAY ? Relay(GRELAY) : Meet();
   let priv = null; try { if (G.key) priv = await crypto.subtle.importKey('jwk', G.key, ECDSA, false, ['sign']); } catch {}
   if (!priv) {
     const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
     priv = kp.privateKey; G.key = await crypto.subtle.exportKey('jwk', priv); G.pub = b64(pub); G.g = b32(await sha(pub)).slice(0, 16); saveG();
   }
   gMe = {ch: gCh, priv, pub: G.pub};
-  gSub = gRelay.sub(gCh.ts, 'all', async text => {
+  if (gRelay.meet && !RTC) { gConn = 'nortc'; renderGuest(); return; }
+  const state = st => { gConn = st; renderGuest(); if (st === 'ok') gConnect(); };
+  if (gRelay.meet) gSub = gRelay.join('booth_' + rnd(20), rnd(12), m => {
+    const o = m.payload, me = gRtc; if (!me) return;
+    if (m.type === 'ANSWER' && o && o.connectionId === me.r && o.sdp && typeof o.sdp.sdp === 'string') { me.answered = true; me.pc.setRemoteDescription({type: 'answer', sdp: o.sdp.sdp}).catch(() => {}); }
+    else if (m.type === 'EXPIRE' || m.type === 'LEAVE') me.end();
+  }, state);
+  else gSub = gRelay.sub(gCh.ts, 'all', async text => {
     const m = await unsign(gCh, text); if (!m || m.id.slice(0, 24) !== ROOM) return;
     const d = m.d;
     if (d.rt === 1) { if (gRtc && d.r === gRtc.r && typeof d.s === 'string') await gRtc.pc.setRemoteDescription({type: 'answer', sdp: sdpIn(d.s)}).catch(() => {}); return; }
     applyState(d);
-  }, st => { gConn = st; renderGuest(); });
+  }, state);
   setTimeout(renderGuest, 12000);
   gTick = setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail) || (G.crate && !GS.c.has(G.crate.r))) renderGuest(); }, 5000);
 }
-/* the phone's own line to the host; without one, everything still goes through the relay */
-let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0;
+/* the phone's own line to the host. Without one, everything goes through the host's relay, or waits for the line if there is none */
+let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0, gStuck = false;
 const gNear = () => !!(gDc && gDc.readyState === 'open');
-const gSend = async x => { if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await signed(gMe, JSON.stringify({...x, a: Date.now()}))); };
-/* a phone that slept may hold a dead line: ask, and send over the relay until the host answers */
+const gLine = () => new Promise((yes, no) => { const t0 = Date.now(), t = setInterval(() => { if (gNear()) { clearInterval(t); yes(); } else if (Date.now() - t0 > 10000) { clearInterval(t); no(new Error('no line')); } }, 100); });
+const gSend = async x => { if (!gNear() && gRelay.meet) await gLine(); if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await signed(gMe, JSON.stringify({...x, a: Date.now()}))); };
+/* a phone that slept may hold a dead line: ask, and don't use it until the host answers */
 function gProbe() {
-  const dc = gDc, me = gRtc; if (!gNear() || !me) return;
+  const dc = gDc, me = gRtc; if (me && dc && !gNear()) me.end();
+  if (!gNear() || !me) return;
   gDc = null; safe(() => dc.send('{"v":1,"k":"hi"}')); setTimeout(() => { if (gRtc === me && gDc !== dc) me.end(); }, 2500);
 }
 async function gConnect() {
-  if (!RTC || !gCh || !GS.q || GS.st === 'closed' || gNear() || gRtc || gTry >= 6 || document.hidden || Date.now() < gNext) return;
-  gTry++; gNext = Date.now() + 15000 * gTry;
+  const meet = gRelay && gRelay.meet;
+  if (!RTC || !gCh || (!GS.q && !meet) || GS.st === 'closed' || gNear() || gRtc || (gTry >= 6 && !meet) || document.hidden || Date.now() < gNext) return;
+  gTry++; gNext = Date.now() + (meet ? Math.min(30000, 2500 * gTry) : 15000 * gTry);
   const pc = new RTCPeerConnection(ICE), dc = pc.createDataChannel('booth'), me = gRtc = {pc, r: rnd(8)};
-  let over = false, off;
-  const end = () => { if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; safe(() => pc.close()); if (gSub) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000); };
-  me.end = end;
-  dc.onopen = () => { clearTimeout(off); gDc = dc; gTry = 0; gNext = 0; gSub.rest(); /* the relay allows 30 listeners per network */ if (gLamp) lampSay('lamp', 1); renderGuest(); };
+  let over = false, sure = !meet, off, line = Promise.resolve();
+  const end = me.end = () => {
+    if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; if (me.answered && !sure) gStuck = true;
+    safe(() => pc.close()); gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000);
+  };
+  const ready = () => { clearTimeout(off); gDc = dc; gTry = 0; gNext = 0; gStuck = false; gSub.rest(); if (gLamp) lampSay('lamp', 1); renderGuest(); }; // a connected phone needs no server
+  const take = async text => {
+    if (over || typeof text !== 'string' || text.length > 16000) return;
+    if (!sure) { // the first word must be the host's own signature on this line
+      const m = await unsign(gCh, text), fp = prints(pc); if (!m || m.id.slice(0, 24) !== ROOM || !fp[0] || String(m.d.fp) !== [fp[1], fp[0]].join()) return end();
+      sure = true; ready(); return;
+    }
+    gDc = dc; const d = safe(() => JSON.parse(text)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
+  };
+  dc.onopen = async () => { if (!meet) return ready(); const yes = await signed(gMe, JSON.stringify({v: 1, fp: prints(pc)})); safe(() => dc.send(yes)); };
   dc.onclose = end;
-  dc.onmessage = e => { if (gRtc === me) gDc = dc; if (typeof e.data === 'string' && e.data.length < 16000) { const d = safe(() => JSON.parse(e.data)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d); } };
-  pc.onconnectionstatechange = () => { clearTimeout(off); if (pc.connectionState === 'failed') end(); else if (pc.connectionState === 'disconnected') off = setTimeout(end, 5000); };
-  setTimeout(() => { if (dc.readyState !== 'open') end(); }, 25000);
+  dc.onmessage = e => { line = line.then(() => take(e.data)).catch(() => {}); };
+  pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) end(); else if (pc.connectionState === 'disconnected') off = setTimeout(end, 5000); };
+  setTimeout(() => { if (!sure || dc.readyState !== 'open') end(); }, meet ? 12000 : 25000);
   try {
-    await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
-    await gRelay.pub(gCh.tq, await sdpMsg(gMe, pc, {k: 'rtc', r: me.r, a: Date.now()}));
+    await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc); if (over) return;
+    if (meet) gRelay.send('OFFER', gCh.tq, {sdp: {type: 'offer', sdp: pc.localDescription.sdp}, type: 'data', connectionId: me.r, label: 'booth', reliable: true, serialization: 'raw'});
+    else await gRelay.pub(gCh.tq, await sdpMsg(gMe, pc, {k: 'rtc', r: me.r, a: Date.now()}));
   } catch { end(); }
 }
 /* the phone as a light. Its glow never pulses faster than 2.4 times a second, the safe side of the flashing limit */
@@ -2494,7 +2562,7 @@ function lampOn() {
     const deaf = t - me.at > 1200 || me.l < 0;
     me.base += ((deaf ? .45 + .3 * Math.sin(t / 1100) : me.l) - me.base) * (1 - Math.exp(-dt * 3)); me.hit *= Math.exp(-dt * 4.2);
     const on = REDUCE.matches ? .6 : Math.min(1, .36 + .4 * me.base + .36 * me.hit);
-    me.dim = (me.dim || 0) + ((me.drop ? 1 : 0) - (me.dim || 0)) * (1 - Math.exp(-dt * (me.drop ? 5 : 9)));
+    me.dim = (me.dim || 0) + ((me.drop === 1 ? 1 : 0) - (me.dim || 0)) * (1 - Math.exp(-dt * (me.drop === 1 ? 5 : 9)));
     $('#gGlow').style.opacity = (on * (1 - .88 * me.dim)).toFixed(3);
     me.fill = me.hold && me.drop === 1 ? Math.min(1, me.fill + dt / 1.4) : Math.max(0, me.fill - dt * 3);
     $('#gFill').style.transform = `scaleY(${me.fill.toFixed(3)})`;
@@ -2502,16 +2570,17 @@ function lampOn() {
   requestAnimationFrame(step);
 }
 function lampOff() {
-  if (!gLamp) return; gLamp = null; lampSay('lamp', 0); $('#gLamp').hidden = true;
+  if (!gLamp) return; gLamp = null; lampSay('lamp', 0); $('#gLamp').hidden = true; $('#gLamp').classList.remove('dark', 'hold'); if (wake) safe(() => wake.release());
   if (document.fullscreenElement) safe(() => document.exitFullscreen().catch(() => {}));
 }
 function lampSet(d) {
   const me = gLamp, [l, k, w, drop] = d.lx; if (!me || ![l, k, w, drop].every(Number.isFinite)) return;
+  const nth = me.nth = (me.nth || 0) + 1;
   setTimeout(() => { // a slightly different delay on each phone makes the light travel through the room
-    if (gLamp !== me) return; const t = performance.now(), was = me.drop;
+    if (gLamp !== me || nth < me.last) return; me.last = nth; const t = performance.now(), was = me.drop;
     me.at = t; if (l >= 0 || !d.lx[3]) me.l = Math.min(1, l); me.w = w; me.nx = VALID.test(d.nx || '') ? d.nx : ''; me.drop = drop;
     if (k > .3 && t - me.peak > 420) { me.peak = t; me.hit = Math.min(1, .4 + k * .6); }
-    if (was === 1 && !drop) { me.peak = t; me.hit = 1; if (me.hold && navigator.vibrate) safe(() => navigator.vibrate([20, 40, 90])); me.hold = false; }
+    if (was === 1 && drop !== 1) { me.peak = t; me.hit = 1; if (me.hold && navigator.vibrate) safe(() => navigator.vibrate([20, 40, 90])); me.hold = false; }
     const c = $('#gLamp').classList; c.toggle('dark', drop === 1); c.toggle('hold', me.hold && drop === 1); txt($('#gLampT'), me.hold ? 'Hold it…' : 'Press and hold');
   }, me.late * (drop === me.drop ? 1 : .5));
 }
@@ -2525,7 +2594,7 @@ function react(i) {
 const gVotes = new Map(); // a tap shows at once and holds until the host's count moves
 async function vote(i) {
   const u = GS.up.find(x => x.i === i); if (!u) return;
-  const on = !G.votes.includes(u.u), ms = gNear() ? 8000 : 45000;
+  const on = !G.votes.includes(u.u), ms = gNear() ? 8000 : 90000;
   mark(u.u, on); gVotes.set(i, {d: on ? 1 : -1, base: u.v, till: Date.now() + ms}); saveG(); renderGuest(); setTimeout(renderGuest, ms + 200);
   if (navigator.vibrate) safe(() => navigator.vibrate(8));
   try { await gSend({v: 1, k: 'up', g: G.g, r: rnd(8), u: u.u, on: on ? 1 : 0}); }
@@ -2542,7 +2611,7 @@ async function guestCrate(l) {
   $('#gq').value = ''; gMsg(''); saveG(); renderGuest();
   try { await gSend({v: 1, k: 'crate', g: G.g, r: c.r, n: G.n, l}); } catch { G.crate = null; saveG(); renderGuest(); gMsg('Couldn’t send it. Check your connection and try again.', true); }
 }
-const crateText = c => { const n = GS.c.get(c.r); return n ? `${n} song${n === 1 ? '' : 's'}. Booth plays from it when songs run low.` : GS.x.has(c.r) ? WHY[GS.x.get(c.r)] : Date.now() - c.at > 60000 ? 'No answer from the host. Paste it again.' : 'Reading your playlist…'; };
+const crateText = c => { const n = GS.c.get(c.r); return n ? `${n} song${n === 1 ? '' : 's'}. Booth plays from it when songs run low.` : GS.x.has(c.r) ? WHY[GS.x.get(c.r)] : Date.now() - c.at > 100000 ? 'No answer from the host. Paste it again.' : 'Reading your playlist…'; };
 function applyState(d) {
   if (!d || typeof d !== 'object' || d.v !== 1 || !Number.isInteger(d.q) || d.q <= GS.q || GS.st === 'closed') return;
   if (!['open', 'paused', 'closed'].includes(d.st)) return;
@@ -2594,7 +2663,7 @@ function renderGuest() {
   const mine = G.reqs.map(q => [q, reqStatus(q)]).filter(([, s]) => s[0] !== 'gone').slice(0, 8);
   saveG();
   $('#gMineCard').hidden = !mine.length && !G.crate;
-  $('#gMine').innerHTML = (G.crate ? row({list: 1}, 'Your playlist', crateText(G.crate), GS.c.has(G.crate.r) || (!GS.x.has(G.crate.r) && Date.now() - G.crate.at < 60000) ? '' : `<button class="ib" type="button" data-cx title="Dismiss" aria-label="Dismiss">${IC.x}</button>`) : '') + mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' && q.z ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
+  $('#gMine').innerHTML = (G.crate ? row({list: 1}, 'Your playlist', crateText(G.crate), GS.c.has(G.crate.r) || (!GS.x.has(G.crate.r) && Date.now() - G.crate.at < 100000) ? '' : `<button class="ib" type="button" data-cx title="Dismiss" aria-label="Dismiss">${IC.x}</button>`) : '') + mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' && q.z ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
   const own = new Set(G.reqs.map(q => q.r));
   const nv = new Map(GS.up.map(u => [u, votesOf(u)])); // first: a vote that never arrived is taken back here
   $('#gUp').innerHTML = GS.up.length ? GS.up.map((u, i) => row(u, u.t, [own.has(u.r) ? 'Yours' : u.g ? T.by(u.n) : u.c || (u.x ? 'Auto' : ''), u.a].filter(Boolean).join(' · '),
@@ -2609,9 +2678,12 @@ function renderGuest() {
   const lost = GS.q === 0 && Date.now() - gStart > 10000;
   txt($('#gConn'), gConn === 'link' ? 'This link isn’t complete. Scan the code on the host’s screen again.'
     : gConn === 'secure' ? 'This page needs a secure address (https). Scan the code on the host’s screen again.'
+    : gConn === 'nortc' ? 'This browser can’t join. Open the link in Safari or Chrome.'
+    : gStuck ? 'This phone can’t reach the host’s laptop. Join the same Wi-Fi as the laptop. Trying again…'
     : gConn === 'down' ? 'Can’t reach the party right now. Trying again…'
     : lost ? 'Can’t find this party. It may have ended, or the link is incomplete.'
     : GS.st === 'paused' ? 'The host has paused requests for now.'
+    : GS.q && gRelay.meet && !gNear() ? 'Reconnecting…'
     : GS.q ? `You can have ${GS.l} song${GS.l === 1 ? '' : 's'} waiting at a time${waiting ? `. You have ${waiting}.` : '.'}` : 'Connecting…');
 }
 async function guestAdd(text) {
@@ -2713,7 +2785,7 @@ if (GUEST) {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') lampOff(); });
   }
   $('#gUp').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) vote(b.dataset.v); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gTry = 0; gNext = 0; gProbe(); if (gSub && !gRtc) gSub.wake(); renderGuest(); gConnect(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gTry = 0; gNext = 0; gProbe(); if (gLamp) requestWake(); if (gSub && !gRtc) gSub.wake(); renderGuest(); gConnect(); } });
 }
 
 /* ---------- rendering ---------- */
@@ -2877,6 +2949,7 @@ async function listen() {
   toast(tab ? 'Press Share, so the picture can move with the music.' : 'Allow the microphone, so the picture can move with the music.');
   try { st = await (tab ? md.getDisplayMedia({video: {frameRate: 1}, audio: {...raw, suppressLocalAudioPlayback: false}, preferCurrentTab: true, selfBrowserSurface: 'include'}) : md.getUserMedia({audio: raw})); } catch {}
   earAsk = false; if (!st) { ctx.close(); return; }
+  if (S.set.tv !== 'cinema' || Date.now() - tvAt > 6000) { for (const x of st.getTracks()) x.stop(); ctx.close(); return; } // the TV closed while the browser asked
   const [a] = st.getAudioTracks(); for (const v of st.getVideoTracks()) v.stop();
   if (!a) { ctx.close(); toast('That share had no sound. Press Follow the sound again and keep tab audio on.'); return; }
   const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -90; an.maxDecibels = -15;
@@ -3395,9 +3468,9 @@ $('#invClose').addEventListener('click', e => twice(e.currentTarget, 'Tap again 
 $('#relayf').addEventListener('submit', e => {
   e.preventDefault();
   const v = $('#relay').value.trim(), ok = relayOk(v);
-  if (v && !ok) { toast('Use an https address, like https://ntfy.sh.'); return; }
-  S.set.relay = ok && ok !== RELAY ? ok : ''; $('#relay').value = S.set.relay; save(); renderInvite();
-  toast(S.set.relay ? 'Saved. The next party uses this relay.' : 'Saved. Guests use ntfy.sh.');
+  if (v && !ok) { toast(/ntfy\.sh/.test(v) ? 'ntfy.sh doesn’t accept web pages. Leave this empty, or use your own server.' : 'Use an https address, like https://ntfy.example.com.'); return; }
+  S.set.relay = ok; $('#relay').value = S.set.relay; save(); renderInvite();
+  toast(S.set.relay ? 'Saved. The next party uses this relay.' : 'Saved. Phones connect straight to this computer.');
 });
 
 /* ---------- cinema: the TV's immersive view ----------
@@ -3503,6 +3576,7 @@ function cinema(cv) {
   };
   const CAMS = [[[.5, 1.5, 5.4], [0, .15, .2], 1.55], [[-2.3, .95, 2.9], [.75, .1, -.5], 1.35], [[0, 8.6, 2.6], [0, 0, .25], 1.75], [[4.6, 3.1, 5.2], [-.3, 0, 0], 1.6]];
   let run = false, raf = 0, t0 = 0, cam = 0, from = CAMS[0], move = 1, moveS = 1.8, camAt = 0, view = CAMS[0];
+  let kickAt = 0, dropAt = 0; // the safe side of three flashes a second
   let a = '', b = '', front = 0, aim = 0, spin = 0, hush = 0, hushTo = 0, kick = 0, lvl = 0, head = 8, acc = 0, still = true, heard = 0, q = .5, base = 0, frames = [];
   const now = new Float32Array(BANDS), want = new Float32Array(BANDS), row = new Uint8Array(BANDS), rings = Array.from({length: 8}, () => [0, 0, 0, 99]);
   let ringN = 0, burst = 0, fast = 0, slow = 0, chg = 0, power = 1;
@@ -3549,7 +3623,7 @@ function cinema(cv) {
     const ang = d * .16 * Math.sin(s * .083), ca = Math.cos(ang), sa = Math.sin(ang), near = 1 - .16 * hush;
     const eye = [(ro[0] * ca + ro[2] * sa) * near, (ro[1] + d * .12 * Math.sin(s * .13)) * near, (ro[2] * ca - ro[0] * sa) * near], zoom = foc * (1 + d * .012 * kick);
     gl.uniform3fv(u.ro, eye); gl.uniform3fv(u.ta, ta); gl.uniform1f(u.foc, zoom); flyOrbs(dt, s, eye, ta, zoom, calm); gl.uniform2f(u.res, W, H); gl.uniform1f(u.tm, s % 4096); gl.uniform1f(u.head, head % ROWS + acc);
-    gl.uniform1f(u.spin, spin % 6.28318); gl.uniform1f(u.kick, kick); gl.uniform1f(u.hush, hush); gl.uniform1f(u.front, b ? front : 0); gl.uniform1f(u.lvl, lvl); gl.uniform4fv(u.ring, rings.flat());
+    gl.uniform1f(u.spin, spin % 6.28318); gl.uniform1f(u.kick, d ? kick : 0); gl.uniform1f(u.hush, hush); gl.uniform1f(u.front, b ? front : 0); gl.uniform1f(u.lvl, lvl); gl.uniform4fv(u.ring, rings.flat());
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   cv.addEventListener('webglcontextlost', () => { run = false; location.reload(); }); // rare: the graphics chip was reset, and the host fills the page again within a second
@@ -3561,9 +3635,9 @@ function cinema(cv) {
       else if (inc) { if (b !== inc) { setB(inc); front = 0; } aim = Math.min(.96, w); }
       else aim = 0;
     },
-    sound(v, k) { heard = performance.now(); for (let i = 0; i < BANDS; i++) want[i] = v[i] / 255; kick = Math.max(kick, k); },
+    sound(v, k) { heard = performance.now(); for (let i = 0; i < BANDS; i++) want[i] = v[i] / 255; if (k > kick && (heard - kickAt > 420 || heard - kickAt < 70)) { if (heard - kickAt > 420) kickAt = heard; kick = k; } },
     deaf() { heard = 0; },
-    drop(v) { if (!!v === !!hushTo) return; hushTo = v ? 1 : 0; if (!v) { burst = 1; kick = 1; } },
+    drop(v) { const t = performance.now(); if (!!v === !!hushTo || (v && t - dropAt < 500)) return; hushTo = v ? 1 : 0; if (!v) { dropAt = kickAt = t; if (!REDUCE.matches) burst = kick = 1; } },
     cut() { go(cam + 1, 1.8); },
     ring(hex) { rings[ringN++ % 8] = [...lin(hex), 1]; },
     lights(list) {
