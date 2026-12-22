@@ -283,7 +283,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .meta .nx{display:inline-block;margin-right:6px;padding:0 7px;border-radius:99px;background:var(--hf,var(--go));color:var(--hi,var(--go-ink));font-size:12px;vertical-align:baseline;overflow:visible}
 .meta .ap{display:inline;margin-right:6px;padding:0 6px;border-radius:99px;border:1px solid var(--line2);font-size:12px}
 .row.err .meta span{color:var(--bad)}
-.row.err .th{opacity:.4}
+.row.err .th,.row.err .rec{opacity:.4}
 .acts{display:flex;gap:2px}
 @media (hover:hover){.list .row:not(.err) .acts{opacity:0;transition:opacity var(--d1)}.list .row:hover .acts,.list .row:focus-within .acts{opacity:1}}
 .row[draggable=true]{cursor:grab}
@@ -1160,7 +1160,7 @@ function fill() {
       const h = S.history.find(x => x.id === id) || {};
       const t = {u: uid(), id, title: h.title || '', author: h.author || '', auto: true};
       const c = party.room && [...party.crates].sort((a, b) => a.n - b.n).find(c => c.ids.includes(id));
-      if (c) { c.n++; t.crate = 1; t.by = c.by; saveParty(); }
+      if (c) { c.n++; t.crate = c.r; t.by = c.by; saveParty(); }
       S.queue.push(t); changed = true; if (!t.title) fetchMeta([t]);
     }
   }
@@ -1454,7 +1454,7 @@ function addTracks(items, next) {
   for (const it of items) {
     if (!VALID.test(it.id)) continue;
     if (have.has(it.id)) { dup++; continue; }
-    have.add(it.id); fresh.push({u: uid(), id: it.id, title: it.title || '', author: it.author || ''});
+    have.add(it.id); fresh.push({u: uid(), id: it.id, title: it.title || '', author: it.author || '', ...(next ? {pin: 1} : {})});
   }
   if (!fresh.length) { if (dup) toast(dup === 1 ? 'That one’s already in the queue.' : 'Those are already in the queue.'); return 0; }
   if (next) S.queue.unshift(...fresh); else { let i = S.queue.length; while (i && S.queue[i - 1].auto) i--; S.queue.splice(i, 0, ...fresh); }
@@ -1715,7 +1715,7 @@ async function importPlaylist(list, quiet) {
   if (hasYtApi()) {
     try {
       const ids = []; let page = '';
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < (quiet ? 2 : 4); i++) {
         const j = await api('playlistItems', {part: 'contentDetails', maxResults: 50, playlistId: list, ...(page ? {pageToken: page} : {})});
         (j.items || []).forEach(x => ids.push(x.contentDetails.videoId));
         page = j.nextPageToken; if (!page) break;
@@ -1728,13 +1728,13 @@ async function importPlaylist(list, quiet) {
     const box = document.createElement('div'), el = document.createElement('div');
     box.appendChild(el); $('#ghost').appendChild(box);
     let p, done = false;
-    const fin = ids => { if (done) return; done = true; try { p.destroy(); } catch {} box.remove(); res(ids || []); };
+    const fin = ids => { if (done) return; done = true; clearTimeout(tm); try { p.destroy(); } catch {} box.remove(); res(ids || []); };
+    const tm = setTimeout(() => fin(safe(() => p.getPlaylist())), 12000);
     p = new YT.Player(el, {width: 200, height: 200, playerVars: {playsinline: 1}, events: {
       onReady: () => { try { p.cuePlaylist({listType: 'playlist', list}); } catch { fin([]); } },
       onStateChange: () => { const ids = safe(() => p.getPlaylist()); if (ids && ids.length) fin(ids); },
       onError: () => fin(safe(() => p.getPlaylist()))
     }});
-    setTimeout(() => fin(safe(() => p.getPlaylist())), 12000);
   });
   if (!ids.length && !quiet) toast('Couldn’t read that playlist. Auto-made mixes don’t import, so try a saved playlist.');
   return ids.filter(id => VALID.test(id || ''));
@@ -2004,7 +2004,7 @@ const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/'))
 const sha = async x => new Uint8Array(await crypto.subtle.digest('SHA-256', typeof x === 'string' ? te.encode(x) : x));
 const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => B32[b & 31]).join('');
 const ECDSA = {name: 'ECDSA', namedCurve: 'P-256'}, SIG = {name: 'ECDSA', hash: 'SHA-256'};
-const RID = /^[0-9a-z]{8}$/, GID = /^[0-9a-z]{16}$/;
+const LIST = /^[\w-]{10,64}$/, RID = /^[0-9a-z]{8}$/, GID = /^[0-9a-z]{16}$/;
 /* a guest commits to a secret when adding a song and shows it only to take the song back */
 const dropHash = async z => b32(await sha('booth/drop/' + z)).slice(0, 26);
 async function channel(room) {
@@ -2025,6 +2025,21 @@ async function unseal(ch, s) {
   } catch { return null; }
 }
 
+/* every message is signed. The signer's id is the fingerprint of its key: the room id for the host, the guest id for a
+   phone. So nobody who knows the room can pose as the host or as another guest */
+const signed = async (w, d) => seal(w.ch, {k: w.pub, s: b64(new Uint8Array(await crypto.subtle.sign(SIG, w.priv, te.encode(d)))), d});
+const signers = new Map();
+async function unsign(ch, text) {
+  const o = await unseal(ch, text);
+  if (!o || ![o.k, o.s, o.d].every(x => typeof x === 'string') || o.k.length > 100 || o.s.length > 100) return null;
+  try {
+    let w = signers.get(o.k);
+    if (!w) { const raw = unb64(o.k); w = {id: b32(await sha(raw)), key: await crypto.subtle.importKey('raw', raw, ECDSA, false, ['verify'])}; if (signers.size > 300) signers.clear(); signers.set(o.k, w); }
+    if (!await crypto.subtle.verify(SIG, w.key, unb64(o.s), te.encode(o.d))) return null;
+    const d = JSON.parse(o.d); return d && typeof d === 'object' ? {id: w.id, d} : null;
+  } catch { return null; }
+}
+
 /* the relay: the only way guests and host reach each other. ntfy: POST to publish, server-sent events to listen.
    Its public server caps a message at 4 KB and each address at 60 requests (one more every 5 s) and 250
    messages a day, and keeps messages 12 hours. Anything offering pub and sub can replace this. */
@@ -2036,18 +2051,18 @@ const Relay = base => ({
   sub(topic, since, onMsg, onState) {
     let es, last = String(since), dead = false, wait = 2000, tm;
     const go = () => {
-      es = new EventSource(`${base}/${topic}/sse?since=${encodeURIComponent(last)}`);
+      clearTimeout(tm); es = new EventSource(`${base}/${topic}/sse?since=${encodeURIComponent(last)}`);
       es.onopen = () => { wait = 2000; onState('ok'); };
       es.onmessage = e => {
         if (typeof e.data !== 'string' || e.data.length > 8192) return;
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (!m || m.event !== 'message' || typeof m.id !== 'string' || !/^\w{1,32}$/.test(m.id)) return;
-        last = m.id; onMsg(m.message, m.id);
+        last = m.id; onMsg(m.message, m.id, m.time);
       };
       es.onerror = () => { es.close(); if (dead) return; onState('down'); tm = setTimeout(go, wait); wait = Math.min(wait * 2, 30000); };
     };
     go();
-    return {close() { dead = true; clearTimeout(tm); es.close(); }};
+    return {close() { dead = true; clearTimeout(tm); es.close(); }, rest() { clearTimeout(tm); es.close(); }, wake() { if (!dead && es.readyState === 2) { wait = 2000; go(); } }};
   }
 });
 
@@ -2057,12 +2072,16 @@ if (!/^[0-9a-z]{24}$/.test(party.room) || !party.jwk) party.room = '';
 party.limit = Math.min(5, Math.max(1, Math.round(+party.limit) || 2));
 if (!Array.isArray(party.x)) party.x = [];
 party.crates = (Array.isArray(party.crates) ? party.crates : []).filter(c => c && Array.isArray(c.ids) && c.ids.length);
-const saveParty = () => store.set('party', party);
+let aside = false; // true when another tab runs the party
+const saveParty = () => { if (!aside) store.set('party', party); };
+const claim = () => claim.p = claim.p || (!navigator.locks ? Promise.resolve(true) : new Promise(res => navigator.locks.request('booth-party', {signal: AbortSignal.timeout(2500)}, () => { res(true); return new Promise(f => claim.free = f); }).catch(() => { claim.p = null; res(false); })));
 const relayBase = () => relayOk(S.set.relay) || RELAY;
 let P = null, pubT = 0, lastPub = '', relaySt = 'off', qrFor = '', qrCode = '';
 const seenMsg = new Set(), rate = new Map();
 async function openParty() {
   if (!CRYPTO) { toast('Guests need Booth on a secure address: https, or localhost for a test.'); return; }
+  if (!await claim()) { toast('Another Booth tab is running a party. Use that tab.'); return; }
+  aside = false;
   const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
   Object.assign(party, {room: b32(await sha(pub)).slice(0, 24), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64(pub), seq: 0, last: '', at: Math.floor(Date.now() / 1000), paused: false, x: [], crates: []});
@@ -2070,19 +2089,26 @@ async function openParty() {
 }
 async function connectParty() {
   if (!party.room || !CRYPTO) return;
+  if (!await claim()) { // two tabs would answer the same phones and argue with each other
+    aside = true; party.room = ''; renderInvite(); setNote('relay', '<b>Another Booth tab is running the party.</b> Use that tab, or close it and reload this one.', 'info'); return;
+  }
   try {
     const priv = await crypto.subtle.importKey('jwk', party.jwk, ECDSA, false, ['sign']);
-    P = {ch: await channel(party.room), priv, relay: Relay(relayBase())};
+    P = {ch: await channel(party.room), priv, pub: party.pub, relay: Relay(relayBase())};
     relaySt = 'wait'; renderInvite();
     P.sub = P.relay.sub(P.ch.tq, party.last || party.at, onGuest, setRelay);
     lastPub = ''; publishSoon(500);
   } catch { party.room = ''; saveParty(); P = null; renderInvite(); toast('Couldn’t restore the party. Open it again.'); }
 }
 async function closeParty() {
-  const p = P; clearTimeout(pubT); pubT = 0;
-  if (p) { direct('{"v":1,"st":"closed","q":' + (party.seq + 1) + '}'); await publishNow(true); p.sub.close(); for (const x of peers.values()) safe(() => x.pc.close()); peers.clear(); clearTimeout(dirT); dirT = 0; clearTimeout(pubT); pubT = 0; }
-  P = null; Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: []}); saveParty();
-  seenMsg.clear(); rate.clear(); lastPub = ''; setRelay('off');
+  const p = P, old = [...peers.values()], bye = JSON.stringify({v: 1, st: 'closed', q: ++party.seq}); P = null;
+  clearTimeout(pubT); clearTimeout(dirT); pubT = dirT = 0; direct(bye); peers.clear();
+  Object.assign(party, {room: '', jwk: null, pub: '', last: '', x: [], crates: []}); saveParty();
+  for (const x of [seenMsg, rate, lookupBy, crateBy, far]) x.clear();
+  lastPub = lastDir = ''; if (claim.free) { claim.free(); claim.p = claim.free = null; } setRelay('off');
+  if (!p) return;
+  p.sub.close(); setTimeout(() => { for (const x of old) safe(() => x.pc.close()); }, 1500);
+  await signed(p, bye).then(m => p.relay.pub(p.ch.ts, m)).catch(() => {});
 }
 function setRelay(st) {
   relaySt = st; renderInvite();
@@ -2117,36 +2143,49 @@ const iceDone = pc => new Promise(res => {
   const t = setTimeout(res, 2500);
   pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
 });
-/* the relay takes 4 KB: leave out the TCP routes, which browsers can't use with each other */
-const sdpOf = pc => pc.localDescription.sdp.split('\r\n').filter(l => !/^a=candidate.* tcp /i.test(l)).join('\r\n');
-const signed = async (p, d) => seal(p.ch, {k: party.pub, s: b64(new Uint8Array(await crypto.subtle.sign(SIG, p.priv, te.encode(d)))), d});
+/* the relay takes 4 KB: leave out the TCP routes, which browsers can't use with each other, and all but n local ones */
+const sdpOf = (pc, n) => pc.localDescription.sdp.split('\r\n').filter(l => !/^a=candidate/.test(l) || (!/ tcp /i.test(l) && (/ typ srflx/.test(l) || n-- > 0))).map(l => l.replace(/^(a=candidate.*?) generation .*/, '$1')).join('\n');
+const sdpIn = s => s.replace(/\r?\n/g, '\r\n');
+const sdpMsg = async (w, pc, o) => { let m; for (const n of [8, 3, 1]) { m = await signed(w, JSON.stringify({v: 1, ...o, s: sdpOf(pc, n)})); if (m.length <= 4000) break; } return m; };
+/* the relay's free limit is 250 messages a day, so the host counts what it sends */
+let sent = [], answers = [];
+const post = (p, m) => { const now = Date.now(); sent = sent.filter(t => now - t < 3600000); sent.push(now); return p.relay.pub(p.ch.ts, m); };
+const far = new Set(); // guests that need the relay
+const isFar = g => { if (far.has(g)) return; if (far.size > 300) far.clear(); far.add(g); clearTimeout(pubT); pubT = 0; publishSoon(); };
 async function acceptPeer(p, g, o) {
-  if (!RTC || typeof o.s !== 'string' || o.s.length > 3000 || Math.abs(Date.now() - o.a) > 120000) return;
-  const old = peers.get(g); if (old) { peers.delete(g); safe(() => old.pc.close()); }
-  if (peers.size >= 60) return;
-  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, at: 0}; peers.set(g, me);
+  if (!RTC || typeof o.s !== 'string' || o.s.length > 3000 || !(Math.abs(Date.now() - o.a) < 120000)) return;
+  const old = peers.get(g), now = Date.now(); if (old) { peers.delete(g); safe(() => old.pc.close()); }
+  answers = answers.filter(t => now - t < 3600000);
+  if (peers.size >= 60 || answers.length >= 90 || answers.filter(t => now - t < 60000).length >= 20 || [...peers.values()].filter(x => !x.dc).length >= 12) return isFar(g);
+  answers.push(now);
+  const pc = new RTCPeerConnection(ICE), me = {pc, dc: null, at: 0, sec: 0, n: 0}; peers.set(g, me); let off;
   const gone = () => { if (peers.get(g) !== me) return; peers.delete(g); safe(() => pc.close()); renderInvite(); };
-  pc.onconnectionstatechange = () => { if (/failed|closed/.test(pc.connectionState)) gone(); };
+  pc.onconnectionstatechange = () => { clearTimeout(off); if (/failed|closed/.test(pc.connectionState)) gone(); else if (pc.connectionState === 'disconnected') off = setTimeout(gone, 8000); };
   pc.ondatachannel = e => {
+    if (me.dc) { safe(() => e.channel.close()); return; }
     const dc = me.dc = e.channel;
-    const hello = () => { publishDirect(me); renderInvite(); };
+    const hello = () => { far.delete(g); publishDirect(me); renderInvite(); };
     dc.onclose = gone;
     dc.onmessage = m => {
       if (typeof m.data !== 'string' || m.data.length > 2048 || P !== p) return;
+      const now = Date.now(); if (now - me.sec > 1000) { me.sec = now; me.n = 0; }
+      if (++me.n > 40) { if (me.n > 400) gone(); return; }
       const x = safe(() => JSON.parse(m.data)); if (!x || typeof x !== 'object') return;
-      if (x.k === 'lamp') { me.lamp = x.on === 1; me.hold = false; return; }
+      if (x.k === 'hi') return publishDirect(me); // a phone that woke up checks that the line still works
+      if (x.k === 'lamp') { me.lamp = party.crowd && x.on === 1; me.hold = false; return; }
       if (x.k === 'hold') { me.hold = me.lamp && x.on === 1; return; }
-      if (x.k === 'fx') { const now = Date.now(); if (now - me.at < 350) return; me.at = now; }
+      if (x.k === 'fx') { if (now - me.at < 350) return; me.at = now; }
       fromGuest(p, {...x, g}, true); // the connection says who this is, not the message
     };
     if (dc.readyState === 'open') hello(); else dc.onopen = hello;
   };
   try {
-    await pc.setRemoteDescription({type: 'offer', sdp: o.s});
+    await pc.setRemoteDescription({type: 'offer', sdp: sdpIn(o.s)});
     await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
-    await p.relay.pub(p.ch.ts, await signed(p, JSON.stringify({v: 1, rt: 1, r: o.r, s: sdpOf(pc)})));
+    if (P !== p) return gone();
+    await post(p, await sdpMsg(p, pc, {rt: 1, r: o.r}));
   } catch { gone(); return; }
-  setTimeout(() => { if (!me.dc || me.dc.readyState !== 'open') gone(); }, 25000);
+  setTimeout(() => { if (!me.dc || me.dc.readyState !== 'open') { gone(); if (P === p) isFar(g); } }, 25000);
 }
 /* phones that are lights: they get the level, the kick, how far the next song is in, and the drop */
 const lit = () => [...peers].filter(([, x]) => x.lamp && x.dc && x.dc.readyState === 'open');
@@ -2164,20 +2203,32 @@ function publishDirect(to) {
 }
 /* a vote moves a song up past songs with fewer votes. The next song stays put, and so does one the host placed */
 function lift(t) {
-  const first = S.queue.findIndex(q => !q.err); let i = S.queue.indexOf(t);
+  const first = mixing ? -1 : S.queue.findIndex(q => !q.err); let i = S.queue.indexOf(t);
   while (i - 1 > first && !S.queue[i - 1].pin && (S.queue[i - 1].v || []).length < t.v.length) { S.queue[i] = S.queue[i - 1]; S.queue[--i] = t; }
 }
 let crateQ = Promise.resolve();
+const crating = new Set(), crateBy = new Map();
 function addCrate(p, l, g, r, by) {
-  if (party.crates.length >= 12 && !party.crates.some(c => c.g === g)) return refuse(r, 'busy');
+  const full = () => party.crates.length >= 12 && !party.crates.some(c => c.g === g), n = crateBy.get(g) || 0;
+  if (full() || crating.size >= 4 || crating.has(g) || n >= 5) return refuse(r, 'busy');
+  crating.add(g); crateBy.set(g, n + 1);
   crateQ = crateQ.then(async () => { // one at a time: each opens a hidden player to read the list
     if (P !== p) return;
     const ids = [...new Set(await importPlaylist(l, true))].slice(0, 100); if (P !== p) return;
     if (!ids.length) return refuse(r, 'nolist');
+    if (full()) return refuse(r, 'busy');
     party.crates = [...party.crates.filter(c => c.g !== g), {g, r, by, ids, n: 0}]; saveParty();
     toast(`${by || 'A guest'} shared a playlist: ${ids.length} song${ids.length === 1 ? '' : 's'}.`);
     renderInvite(); syncStandby(); publishSoon(400);
-  }).catch(() => {});
+  }).catch(() => {}).finally(() => crating.delete(g));
+}
+/* the room shares one budget of reactions, so nobody can bury the screen */
+let fxSec = 0, fxN = 0;
+function cheer(c, g) {
+  const now = Date.now(); if (now - fxSec > 1000) { fxSec = now; fxN = 0; }
+  if (++fxN > 8) return;
+  let left = 12; c = c.map(n => { const k = Math.min(n, left); left -= k; return k; });
+  floats(c); toTv({fx: c, g});
 }
 /* reactions float over the page, and over the TV window when it is open */
 function floats(c) {
@@ -2191,36 +2242,39 @@ function floats(c) {
     setTimeout(() => el.remove(), ms + delay + 50);
   } });
 }
-async function onGuest(text, id) {
+async function onGuest(text, id, time) {
   const p = P; if (!p || seenMsg.has(id)) return;
   seenMsg.add(id); party.last = id; saveParty();
-  const o = await unseal(p.ch, text); if (!o || P !== p) return;
-  return fromGuest(p, o, false);
+  const m = await unsign(p.ch, text); if (!m || P !== p) return;
+  /* a copy of an old message, sent again by someone else, is late or already seen */
+  const d = m.d, g = m.id.slice(0, 16), once = [g, d.k, d.r, d.a].join(); if (!(Math.abs((time || Date.now() / 1000) * 1000 - d.a) < 600000) || seenMsg.has(once)) return;
+  seenMsg.add(once); return fromGuest(p, {...d, g}, false);
 }
 async function fromGuest(p, o, near) {
   const {g, r} = o;
   if (o.v !== 1 || !GID.test(g) || !RID.test(r) || !['add', 'drop', 'up', 'fx', 'crate', 'rtc'].includes(o.k)) return;
   if (o.k === 'fx') { // near ones are paced by their connection; relay ones count below
     if (!party.crowd || !Array.isArray(o.c) || o.c.length !== EMO.length || !o.c.every(n => Number.isInteger(n) && n >= 0 && n <= 9)) return;
-    if (near) { floats(o.c); toTv({fx: o.c, g}); return; }
+    if (near) return cheer(o.c, g);
   }
-  const cap = near ? 40 : 6;
-  const now = Date.now(), hits = (rate.get(g) || []).filter(t => now - t < 60000);
-  if (!rate.has(g) && rate.size > 300) for (const [k, v] of rate) if (!v.some(t => now - t < 60000)) rate.delete(k); // forget quiet guests, so made-up ids can't lock out new ones
-  if (!rate.has(g) && rate.size > 300) return;
-  hits.push(now); rate.set(g, hits);
-  if (hits.length > cap) { if (o.k === 'add' && hits.length === cap + 1) refuse(r, 'busy'); return; }
-  if (o.k === 'fx') { floats(o.c); toTv({fx: o.c, g}); return; }
-  if (o.k === 'rtc') return acceptPeer(p, g, o);
+  const cap = near ? 40 : 6, who = (near ? '' : '~') + g; // counted apart, so a busy phone that lost its line can come back
+  const now = Date.now(), hits = (rate.get(who) || []).filter(t => now - t < 60000);
+  if (!rate.has(who) && rate.size > 300) for (const [k, v] of rate) if (!v.some(t => now - t < 60000)) rate.delete(k); // forget quiet guests, so made-up ids can't lock out new ones
+  if (!rate.has(who) && rate.size > 300) return;
+  hits.push(now); rate.set(who, hits);
+  if (hits.length > cap) { if ((o.k === 'add' || o.k === 'crate') && hits.length === cap + 1) refuse(r, 'busy'); return; }
+  if (!near && o.k !== 'rtc') isFar(g);
+  if (o.k === 'fx') return cheer(o.c, g);
+  if (o.k === 'rtc') return near ? undefined : acceptPeer(p, g, o);
   if (o.k === 'up') {
-    const t = party.crowd && S.queue.find(q => q.id === o.i && !q.err && !q.auto); if (!t) return;
+    const t = party.crowd && S.queue.find(q => q.u === o.u && !q.err && !q.auto); if (!t) return;
     const v = t.v || [], had = v.includes(g); if (!!o.on === had) return;
     t.v = had ? v.filter(x => x !== g) : [...v, g].slice(0, 200);
     if (!had) lift(t);
     save(); renderQueue(); syncStandby(); return;
   }
   if (o.k === 'crate') {
-    if (typeof o.l !== 'string' || !/^[\w-]{10,64}$/.test(o.l)) return;
+    if (typeof o.l !== 'string' || !LIST.test(o.l)) return refuse(r, 'nolist');
     return party.paused ? refuse(r, 'paused') : addCrate(p, o.l, g, r, plain(o.n, 20));
   }
   if (o.k === 'drop') { // a guest can take back only their own waiting song: anyone with the link can read ids, so it takes the secret behind the add's hash
@@ -2282,35 +2336,38 @@ async function fromGuest(p, o, near) {
 }
 /* what guests see: now playing, the next few songs, where their songs stand, and why any were turned down */
 function partyState() {
-  const it = t => { const nm = names(t), o = {i: t.id, t: (nm.song || '').slice(0, 70), a: (nm.artist || '').slice(0, 40)}; if (t.g) { o.n = t.by || ''; o.r = t.r; } if (t.auto) o.x = 1; if (t.crate) o.c = t.by || ''; if (t.v && t.v.length) o.v = t.v.length; return o; };
+  const it = t => { const nm = names(t), o = {i: t.id, u: t.u, t: (nm.song || '').slice(0, 70), a: (nm.artist || '').slice(0, 40)}; if (t.g) { o.n = t.by || ''; o.r = t.r; } if (t.auto) o.x = 1; if (t.crate) o.c = t.by || ''; if (t.v && t.v.length) o.v = t.v.length; return o; };
   const lt = live && D[live].t, all = (mixing && mixing.t ? [mixing.t] : []).concat(S.queue.filter(t => !t.err));
   const x = party.x.slice(), w = [];
   all.forEach((t, i) => { if (i >= 8 && t.r) w.push([t.r, i]); });
   S.queue.forEach(t => { if (t.r && t.err) { if (t.err === 'start') w.push([t.r, -1]); else x.unshift([t.r, 'err']); } });
   const hs = S.history.filter(h => h.at >= party.at * 1000).map(h => h.id).reverse(); if (lt) hs.push(lt.id);
-  return {v: 1, cr: party.crowd ? 1 : 0, ci: party.crowd && S.set.tv === 'cinema' && Date.now() - tvAt < 6000 ? 1 : 0, c: party.crates.map(c => [c.r, c.ids.length]), hs: [...new Set(hs)].slice(-25).join(), st: party.paused ? 'paused' : 'open', l: party.limit, s: guestSearch() ? 1 : 0, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
+  return {v: 1, cr: party.crowd ? 1 : 0, ci: party.crowd && S.set.tv === 'cinema' && Date.now() - tvAt < 6000 ? 1 : 0, c: party.crates.slice(0, 12).map(c => [c.r, c.ids.length]), hs: [...new Set(hs)].slice(-25).join(), st: party.paused ? 'paused' : 'open', l: party.limit, s: guestSearch() ? 1 : 0, now: lt ? it(lt) : null, up: all.slice(0, 8).map(it), w: w.slice(0, 40), x: x.slice(0, 12)};
 }
 /* at most one message every few seconds, and only when something changed: the relay counts every one */
-/* connected phones hear at once. The relay then only serves newcomers and phones that couldn't connect, so it can go slower */
+/* connected phones hear at once. The relay then only serves newcomers, who connect after the first message, and phones that
+   couldn't connect, so it can go slower. A long, busy party slows down further, to stay inside the relay's day limit */
 function publishSoon(ms = 3000) {
   if (invite.open) renderInvite();
   if (!P) return;
   const near = openPeers().length;
   if (near && !dirT) dirT = setTimeout(() => { dirT = 0; publishDirect(); }, 120);
-  if (!pubT) pubT = setTimeout(() => { pubT = 0; publishNow(); }, near ? Math.max(ms, 15000) : ms);
+  if (pubT) return;
+  const hour = sent.filter(t => Date.now() - t < 3600000).length, pace = hour < 30 ? 0 : hour < 60 ? 30000 : 90000;
+  pubT = setTimeout(() => { pubT = 0; publishNow(); }, Math.max(ms, pace, !near ? 0 : far.size ? 15000 : 120000));
 }
-async function publishNow(closed) {
+async function publishNow() {
   const p = P; if (!p) return;
-  const st = closed ? {v: 1, st: 'closed'} : partyState(), sig0 = JSON.stringify(st);
-  if (!closed && sig0 === lastPub) return;
+  const st = partyState(), sig0 = JSON.stringify(st);
+  if (sig0 === lastPub) return;
   lastPub = sig0; party.seq++; saveParty();
   let msg;
   for (;;) {
     msg = await signed(p, JSON.stringify({...st, q: party.seq}));
-    if (msg.length <= 4000 || !st.up || !st.up.length) break;
-    st.up.pop();
+    if (msg.length <= 4000) break;
+    if (st.up.length > 4) st.up.pop(); else if (st.hs) st.hs = ''; else if (st.w.length) st.w.pop(); else if (st.c.length) st.c.pop(); else if (st.x.length) st.x.pop(); else if (st.up.length) st.up.pop(); else break;
   }
-  try { await p.relay.pub(p.ch.ts, msg); if (relaySt !== 'ok' && P === p) setRelay('ok'); }
+  try { await post(p, msg); if (relaySt !== 'ok' && P === p) setRelay('ok'); }
   catch (e) { if (P !== p) return; lastPub = ''; setRelay(e.limit ? 'limit' : 'down'); pubT = setTimeout(() => { pubT = 0; publishNow(); }, e.limit ? 60000 : 15000); }
 }
 const guestLink = () => {
@@ -2360,7 +2417,7 @@ function playStarter() {
 }
 
 /* guest side: a phone page with no players */
-const G = Object.assign({g: '', n: '', room: '', reqs: [], votes: [], crate: null, hs: ''}, store.get('guest', {}) || {});
+const G = Object.assign({g: '', key: null, pub: '', n: '', room: '', reqs: [], votes: [], crate: null, hs: ''}, store.get('guest', {}) || {});
 let GS = {q: 0, st: 'wait', l: 2, s: false, now: null, up: [], w: new Map(), x: new Map(), c: new Map(), cr: false}, gConn = 'wait', gCh = null, gRelay = null, gLast = 0, gStart = Date.now(), gSug = [], gSugIdx = -1, gSugSeq = 0, gSugT = 0;
 const saveG = () => store.set('guest', G);
 const WHY = {nolist: 'Couldn’t open that playlist. Make sure it is public, then paste it again.', paused: 'The host paused requests before it arrived.', full: 'You already had the most songs waiting.', dup: 'That one was already waiting or playing.', busy: 'Too many requests at once. Try again in a minute.', rm: 'The host removed it.', err: 'YouTube won’t play this one outside its own app. Try another version.', nomatch: 'Couldn’t find a playable match on YouTube. Try pasting a YouTube link.', nolookup: 'The host hasn’t turned on song matching yet. Paste a YouTube link instead.', spent: 'Song search is used up for today. Paste a YouTube link instead.', searches: 'You’ve used your song searches. Paste a YouTube link instead.'};
@@ -2370,47 +2427,52 @@ async function guestBoot() {
   $('.brand small').textContent = 'Add a song to the party';
   $('#gmain').hidden = false; dress($('#gTop'), ROOM);
   $('#gPads').innerHTML = EMO.map(([e, k, n], i) => `<button type="button" data-e="${i}" style="--k:${k}" aria-label="${n}">${e}</button>`).join('');
-  if (!GID.test(G.g)) G.g = CRYPTO ? rnd(16) : '';
   G.n = plain(G.n, 20);
-  if (G.room !== ROOM || !Array.isArray(G.reqs)) { G.room = ROOM; G.reqs = []; G.votes = []; G.crate = null; G.hs = ''; }
+  if (G.room !== ROOM || !Array.isArray(G.reqs)) { G.room = ROOM; G.key = null; G.reqs = []; G.votes = []; G.crate = null; G.hs = ''; }
   G.reqs = G.reqs.filter(q => q && RID.test(q.r) && (VALID.test(q.i || '') || q.q || q.sp || q.am)).slice(0, 20); saveG();
   $('#gName').value = G.n; $('#gHint').innerHTML = T.gHint[PLAT];
   if (!ROOM) { gConn = 'link'; renderGuest(); return; }
   if (!CRYPTO) { gConn = 'secure'; renderGuest(); return; }
   gCh = await channel(ROOM); gRelay = Relay(GRELAY);
-  let trusted = '', key = null;
-  gRelay.sub(gCh.ts, 'all', async text => {
-    const o = await unseal(gCh, text);
-    if (!o || typeof o.k !== 'string' || typeof o.s !== 'string' || typeof o.d !== 'string' || o.k.length > 100 || o.s.length > 100 || o.d.length > 4000) return;
-    try {
-      if (o.k !== trusted) { const raw = unb64(o.k); if (b32(await sha(raw)).slice(0, 24) !== ROOM) return; key = await crypto.subtle.importKey('raw', raw, ECDSA, false, ['verify']); trusted = o.k; }
-      if (!await crypto.subtle.verify(SIG, key, unb64(o.s), te.encode(o.d))) return;
-      const d = JSON.parse(o.d);
-      if (d && d.rt === 1) { if (gRtc && d.r === gRtc.r && typeof d.s === 'string') await gRtc.pc.setRemoteDescription({type: 'answer', sdp: d.s}); return; }
-      applyState(d);
-    } catch {}
+  let priv = null; try { if (G.key) priv = await crypto.subtle.importKey('jwk', G.key, ECDSA, false, ['sign']); } catch {}
+  if (!priv) {
+    const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']), pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    priv = kp.privateKey; G.key = await crypto.subtle.exportKey('jwk', priv); G.pub = b64(pub); G.g = b32(await sha(pub)).slice(0, 16); saveG();
+  }
+  gMe = {ch: gCh, priv, pub: G.pub};
+  gSub = gRelay.sub(gCh.ts, 'all', async text => {
+    const m = await unsign(gCh, text); if (!m || m.id.slice(0, 24) !== ROOM) return;
+    const d = m.d;
+    if (d.rt === 1) { if (gRtc && d.r === gRtc.r && typeof d.s === 'string') await gRtc.pc.setRemoteDescription({type: 'answer', sdp: sdpIn(d.s)}).catch(() => {}); return; }
+    applyState(d);
   }, st => { gConn = st; renderGuest(); });
   setTimeout(renderGuest, 12000);
-  setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail)) renderGuest(); }, 5000);
+  gTick = setInterval(() => { if (G.reqs.some(q => !q.seen && !q.fail) || (G.crate && !GS.c.has(G.crate.r))) renderGuest(); }, 5000);
 }
 /* the phone's own line to the host; without one, everything still goes through the relay */
-let gRtc = null, gDc = null, gTry = 0, gNext = 0;
+let gRtc = null, gDc = null, gTry = 0, gNext = 0, gMe = null, gSub = null, gTick = 0;
 const gNear = () => !!(gDc && gDc.readyState === 'open');
-const gSend = async x => { if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await seal(gCh, x)); };
+const gSend = async x => { if (gNear()) { gDc.send(JSON.stringify(x)); return; } await gRelay.pub(gCh.tq, await signed(gMe, JSON.stringify({...x, a: Date.now()}))); };
+/* a phone that slept may hold a dead line: ask, and send over the relay until the host answers */
+function gProbe() {
+  const dc = gDc, me = gRtc; if (!gNear() || !me) return;
+  gDc = null; safe(() => dc.send('{"v":1,"k":"hi"}')); setTimeout(() => { if (gRtc === me && gDc !== dc) me.end(); }, 2500);
+}
 async function gConnect() {
   if (!RTC || !gCh || !GS.q || GS.st === 'closed' || gNear() || gRtc || gTry >= 6 || document.hidden || Date.now() < gNext) return;
   gTry++; gNext = Date.now() + 15000 * gTry;
   const pc = new RTCPeerConnection(ICE), dc = pc.createDataChannel('booth'), me = gRtc = {pc, r: rnd(8)};
   let over = false, off;
-  const end = () => { if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; safe(() => pc.close()); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000); };
-  dc.onopen = () => { clearTimeout(off); gDc = dc; gTry = 0; gNext = 0; if (gLamp) lampSay('lamp', 1); renderGuest(); };
+  const end = () => { if (over) return; over = true; clearTimeout(off); if (gRtc === me) gRtc = null; if (gDc === dc) gDc = null; safe(() => pc.close()); if (gSub) gSub.wake(); renderGuest(); setTimeout(gConnect, Math.max(1500, gNext - Date.now()) + Math.random() * 2000); };
+  me.end = end;
+  dc.onopen = () => { clearTimeout(off); gDc = dc; gTry = 0; gNext = 0; gSub.rest(); /* the relay allows 30 listeners per network */ if (gLamp) lampSay('lamp', 1); renderGuest(); };
   dc.onclose = end;
-  dc.onmessage = e => { if (typeof e.data === 'string' && e.data.length < 16000) { const d = safe(() => JSON.parse(e.data)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d); } };
+  dc.onmessage = e => { if (gRtc === me) gDc = dc; if (typeof e.data === 'string' && e.data.length < 16000) { const d = safe(() => JSON.parse(e.data)); if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d); } };
   pc.onconnectionstatechange = () => { clearTimeout(off); if (pc.connectionState === 'failed') end(); else if (pc.connectionState === 'disconnected') off = setTimeout(end, 5000); };
   setTimeout(() => { if (dc.readyState !== 'open') end(); }, 25000);
   try {
     await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
-    await gRelay.pub(gCh.tq, await seal(gCh, {v: 1, k: 'rtc', g: G.g, r: me.r, a: Date.now(), s: sdpOf(pc)}));
+    await gRelay.pub(gCh.tq, await sdpMsg(gMe, pc, {k: 'rtc', r: me.r, a: Date.now()}));
   } catch { end(); }
 }
 /* the phone as a light. Its glow never pulses faster than 2.4 times a second, the safe side of the flashing limit */
@@ -2463,15 +2525,16 @@ function react(i) {
 const gVotes = new Map(); // a tap shows at once and holds until the host's count moves
 async function vote(i) {
   const u = GS.up.find(x => x.i === i); if (!u) return;
-  const on = !G.votes.includes(i);
-  G.votes = on ? [i, ...G.votes].slice(0, 60) : G.votes.filter(x => x !== i);
-  gVotes.set(i, {d: on ? 1 : -1, base: u.v, at: Date.now()}); saveG(); renderGuest(); setTimeout(renderGuest, 20200);
+  const on = !G.votes.includes(u.u), ms = gNear() ? 8000 : 45000;
+  mark(u.u, on); gVotes.set(i, {d: on ? 1 : -1, base: u.v, till: Date.now() + ms}); saveG(); renderGuest(); setTimeout(renderGuest, ms + 200);
   if (navigator.vibrate) safe(() => navigator.vibrate(8));
-  try { await gSend({v: 1, k: 'up', g: G.g, r: rnd(8), i, on: on ? 1 : 0}); }
-  catch { G.votes = on ? G.votes.filter(x => x !== i) : [i, ...G.votes]; gVotes.delete(i); saveG(); renderGuest(); gMsg('Couldn’t send your vote. Try again.', true); }
+  try { await gSend({v: 1, k: 'up', g: G.g, r: rnd(8), u: u.u, on: on ? 1 : 0}); }
+  catch { mark(u.u, !on); gVotes.delete(i); saveG(); renderGuest(); gMsg('Couldn’t send your vote. Try again.', true); }
 }
-const votesOf = u => { const m = gVotes.get(u.i); if (!m) return u.v; if (u.v !== m.base || Date.now() - m.at > 20000) { gVotes.delete(u.i); return u.v; } return Math.max(0, u.v + m.d); };
+const mark = (u, on) => { G.votes = G.votes.filter(x => x !== u); if (on) G.votes = [u, ...G.votes].slice(0, 60); };
+const votesOf = u => { const m = gVotes.get(u.i); if (!m) return u.v; const late = Date.now() > m.till; if (late || u.v !== m.base) { gVotes.delete(u.i); if (u.v === m.base) mark(u.u, m.d < 0); return u.v; } return Math.max(0, u.v + m.d); };
 async function guestCrate(l) {
+  if (!LIST.test(l)) { gMsg('That list is private to you. Paste a playlist you made public.', true); return; }
   if (GS.st === 'paused') { gMsg('The host has paused requests for now.', true); return; }
   if (!GS.q) { gMsg('Still joining the party. Try again in a moment.', true); return; }
   if (Date.now() - gLast < 3000) { gMsg('One moment…'); return; }
@@ -2479,16 +2542,17 @@ async function guestCrate(l) {
   $('#gq').value = ''; gMsg(''); saveG(); renderGuest();
   try { await gSend({v: 1, k: 'crate', g: G.g, r: c.r, n: G.n, l}); } catch { G.crate = null; saveG(); renderGuest(); gMsg('Couldn’t send it. Check your connection and try again.', true); }
 }
-const crateText = c => { const n = GS.c.get(c.r); return n ? `${n} song${n === 1 ? '' : 's'}. Booth plays from it when songs run low.` : GS.x.has(c.r) ? WHY[GS.x.get(c.r)] : 'Reading your playlist…'; };
+const crateText = c => { const n = GS.c.get(c.r); return n ? `${n} song${n === 1 ? '' : 's'}. Booth plays from it when songs run low.` : GS.x.has(c.r) ? WHY[GS.x.get(c.r)] : Date.now() - c.at > 60000 ? 'No answer from the host. Paste it again.' : 'Reading your playlist…'; };
 function applyState(d) {
   if (!d || typeof d !== 'object' || d.v !== 1 || !Number.isInteger(d.q) || d.q <= GS.q || GS.st === 'closed') return;
   if (!['open', 'paused', 'closed'].includes(d.st)) return;
-  const item = o => o && typeof o === 'object' && VALID.test(o.i) ? {i: o.i, t: plain(o.t, 80), a: plain(o.a, 50), n: plain(o.n, 20), r: RID.test(o.r) ? o.r : '', g: typeof o.n === 'string', x: o.x === 1, c: typeof o.c === 'string' ? T.crate(plain(o.c, 20)) : '', v: Number.isInteger(o.v) && o.v > 0 ? Math.min(o.v, 999) : 0} : null;
+  const item = o => o && typeof o === 'object' && VALID.test(o.i) ? {i: o.i, u: /^\w{1,12}$/.test(o.u) ? o.u : '', t: plain(o.t, 80), a: plain(o.a, 50), n: plain(o.n, 20), r: RID.test(o.r) ? o.r : '', g: typeof o.n === 'string', x: o.x === 1, c: typeof o.c === 'string' ? T.crate(plain(o.c, 20)) : '', v: Number.isInteger(o.v) && o.v > 0 ? Math.min(o.v, 999) : 0} : null;
   const pairs = (a, ok) => new Map((Array.isArray(a) ? a.slice(0, 40) : []).filter(e => Array.isArray(e) && RID.test(e[0]) && ok(e[1])));
   GS = {q: d.q, st: d.st, l: Number.isInteger(d.l) && d.l >= 1 && d.l <= 5 ? d.l : 2, s: d.s === 1, now: item(d.now),
     up: (Array.isArray(d.up) ? d.up.slice(0, 12) : []).map(item).filter(Boolean),
     cr: d.cr === 1, ci: d.ci === 1, c: pairs(d.c, v => Number.isInteger(v)), w: pairs(d.w, v => Number.isInteger(v)), x: pairs(d.x, v => typeof v === 'string' && Object.hasOwn(WHY, v))};
   if (typeof d.hs === 'string' && d.hs) G.hs = d.hs.split(',').filter(i => VALID.test(i)).slice(0, 30).join();
+  if (d.st === 'closed') { gSub.close(); clearInterval(gTick); if (gRtc) { const pc = gRtc.pc; gRtc = gDc = null; safe(() => pc.close()); } }
   gConnect();
   if (Date.now() - (gMsg.at || 0) > 4000) gMsg(''); // a note about an earlier try goes stale once the queue moves
   renderGuest();
@@ -2530,10 +2594,11 @@ function renderGuest() {
   const mine = G.reqs.map(q => [q, reqStatus(q)]).filter(([, s]) => s[0] !== 'gone').slice(0, 8);
   saveG();
   $('#gMineCard').hidden = !mine.length && !G.crate;
-  $('#gMine').innerHTML = (G.crate ? row({list: 1}, 'Your playlist', crateText(G.crate)) : '') + mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' && q.z ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
+  $('#gMine').innerHTML = (G.crate ? row({list: 1}, 'Your playlist', crateText(G.crate), GS.c.has(G.crate.r) || (!GS.x.has(G.crate.r) && Date.now() - G.crate.at < 60000) ? '' : `<button class="ib" type="button" data-cx title="Dismiss" aria-label="Dismiss">${IC.x}</button>`) : '') + mine.map(([q, s]) => row(q, titleOf(q), s[1], s[0] === 'up' && q.z ? `<button class="ib" type="button" data-r="${esc(q.r)}" title="Take it back" aria-label="Take it back">${IC.x}</button>` : '')).join('');
   const own = new Set(G.reqs.map(q => q.r));
+  const nv = new Map(GS.up.map(u => [u, votesOf(u)])); // first: a vote that never arrived is taken back here
   $('#gUp').innerHTML = GS.up.length ? GS.up.map((u, i) => row(u, u.t, [own.has(u.r) ? 'Yours' : u.g ? T.by(u.n) : u.c || (u.x ? 'Auto' : ''), u.a].filter(Boolean).join(' · '),
-    !GS.cr || u.x ? '' : i === 0 ? (u.v ? `<span class="sub">${esc(T.votes(u.v))}</span>` : '') : `<button class="vote" type="button" data-v="${u.i}" aria-pressed="${G.votes.includes(u.i)}" aria-label="Vote for ${esc(u.t || 'this song')}, ${esc(T.votes(votesOf(u)))}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg>${votesOf(u) || ''}</button>`, i === 0)).join('') : `<li class="emptyline">${GS.q ? 'Nothing queued yet. Yours could be next.' : 'Waiting for the host…'}</li>`;
+    !GS.cr || u.x ? '' : i === 0 ? (u.v ? `<span class="sub">${esc(T.votes(u.v))}</span>` : '') : `<button class="vote" type="button" data-v="${u.i}" aria-pressed="${G.votes.includes(u.u)}" aria-label="Vote for ${esc(u.t || 'this song')}, ${esc(T.votes(nv.get(u)))}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg>${nv.get(u) || ''}</button>`, i === 0)).join('') : `<li class="emptyline">${GS.q ? 'Nothing queued yet. Yours could be next.' : 'Waiting for the host…'}</li>`;
   $('#gVoteHint').hidden = !GS.cr || G.votes.length > 0 || GS.up.filter(u => !u.x).length < 2;
   const waiting = mine.filter(([, s]) => s[0] === 'up' || s[0] === 'send').length;
   const go = $('#gGo'), field = $('#gq');
@@ -2629,9 +2694,10 @@ if (GUEST) {
     const pick = gSug[+li.dataset.gsug]; if (!pick) return;
     $('#gq').value = pick; guestAdd(pick);
   });
-  document.addEventListener('click', e => { if (!e.target.closest('.gcard')) hideGSuggest(); });
+  document.addEventListener('click', e => { if (!e.target.closest('.gsec')) hideGSuggest(); });
   $('#gName').addEventListener('change', e => { G.n = plain(e.target.value, 20); e.target.value = G.n; saveG(); });
   $('#gMine').addEventListener('click', async e => {
+    if (e.target.closest('[data-cx]')) { G.crate = null; renderGuest(); return; }
     const b = e.target.closest('button[data-r]'); if (!b) return;
     const q = G.reqs.find(x => x.r === b.dataset.r); if (!q || q.drop || !q.z) return;
     q.drop = true; saveG(); renderGuest();
@@ -2647,7 +2713,7 @@ if (GUEST) {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') lampOff(); });
   }
   $('#gUp').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) vote(b.dataset.v); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gTry = 0; gNext = 0; renderGuest(); gConnect(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { gTry = 0; gNext = 0; gProbe(); if (gSub && !gRtc) gSub.wake(); renderGuest(); gConnect(); } });
 }
 
 /* ---------- rendering ---------- */
@@ -2780,14 +2846,20 @@ function togglePlay() {
 /* second-window stage: the host broadcasts what the room should see; the stage window only listens.
    The id ties a stage to the tab that opened it, and survives a reload of that tab */
 const stageCh = !GUEST && 'BroadcastChannel' in window ? new BroadcastChannel('booth-stage') : null;
-const STAGEID = STAGEPOP ? HASH.get('stage') || '' : safe(() => sessionStorage.getItem('booth.stage')) || uid();
+let STAGEID = STAGEPOP ? HASH.get('stage') || '' : safe(() => sessionStorage.getItem('booth.stage')) || uid();
 if (!VIEWER) safe(() => sessionStorage.setItem('booth.stage', STAGEID));
 let stagePostAt = 0, tvAt = 0, tvGl = true;
 const toTv = m => { if (stageCh) stageCh.postMessage({h: STAGEID, ...m}); };
-if (stageCh && !STAGEPOP) stageCh.onmessage = e => { const m = e.data; if (m && m.h === STAGEID && m.hi) { tvAt = Date.now(); tvGl = m.gl; } };
+if (stageCh && !STAGEPOP) stageCh.onmessage = e => { const m = e.data; if (!m || m.h !== STAGEID) return;
+  if (m.hi) { tvAt = Date.now(); tvGl = m.gl; }
+  else if (m.bye) { tvAt = 0; renderTv(); setTimeout(() => { if (!tvAt) deafen(); }, 4000); } // a reload of the TV window comes back sooner
+  else if (m.o < performance.timeOrigin) { STAGEID = uid(); safe(() => sessionStorage.setItem('booth.stage', STAGEID)); } // a copied tab: the first one keeps the TV
+};
 function renderTv() {
   const open = Date.now() - tvAt < 3500, cine = S.set.tv === 'cinema';
   if (document.body.classList.contains('blank')) renderWelcome();
+  if (dropping && !(open && cine)) dropOff();
+  if (ear && tvAt && Date.now() - tvAt > 70000) deafen(); // a covered window may report once a minute
   $('#tvbar').hidden = !open; if (!open) return;
   for (const b of $('#tvSeg').children) b.setAttribute('aria-pressed', b.dataset.tv === S.set.tv);
   $('#tvSeg').lastElementChild.disabled = !tvGl; $('#tvCine').hidden = !cine || !tvGl; $('#tvEar').hidden = !!ear;
@@ -2797,21 +2869,23 @@ function renderTv() {
    Browsers that can't do that listen with the microphone. Nothing is kept or sent anywhere but the TV window */
 const BANDS = 48;
 let ear = null, earAsk = false;
+function deafen() { if (!ear) return; const e = ear; ear = null; e.stop(); e.a.stop(); safe(() => e.ctx.close()); toTv({snd: new Uint8Array(BANDS), k: 0, off: 1}); renderTv(); }
 async function listen() {
   const md = navigator.mediaDevices; if (ear || earAsk || !md) return;
   const raw = {echoCancellation: false, noiseSuppression: false, autoGainControl: false}, tab = md.getDisplayMedia && navigator.userAgentData;
-  earAsk = true; let st = null;
+  earAsk = true; let st = null; const ctx = new AudioContext(); ctx.resume(); // Safari starts it only inside the press
   toast(tab ? 'Press Share, so the picture can move with the music.' : 'Allow the microphone, so the picture can move with the music.');
   try { st = await (tab ? md.getDisplayMedia({video: {frameRate: 1}, audio: {...raw, suppressLocalAudioPlayback: false}, preferCurrentTab: true, selfBrowserSurface: 'include'}) : md.getUserMedia({audio: raw})); } catch {}
-  earAsk = false; if (!st) return;
+  earAsk = false; if (!st) { ctx.close(); return; }
   const [a] = st.getAudioTracks(); for (const v of st.getVideoTracks()) v.stop();
-  if (!a) { toast('That share had no sound. Press Follow the sound again and keep tab audio on.'); return; }
-  const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -90; an.maxDecibels = -15;
-  ctx.createMediaStreamSource(new MediaStream([a])).connect(an); ctx.resume();
+  if (!a) { ctx.close(); toast('That share had no sound. Press Follow the sound again and keep tab audio on.'); return; }
+  const an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; an.minDecibels = -90; an.maxDecibels = -15;
+  ctx.createMediaStreamSource(new MediaStream([a])).connect(an);
   const F = new Uint8Array(an.frequencyBinCount), hz = ctx.sampleRate / an.fftSize, avg = new Float32Array(BANDS);
   const edge = i => Math.max(1, Math.round(38 * Math.pow(13000 / 38, i / BANDS) / hz));
   let top = .3, low = 0, flux = .02, nth = 0, peak = 0;
   const hear = () => {
+    if (S.set.tv !== 'cinema') return;
     an.getByteFrequencyData(F); const b = new Uint8Array(BANDS); let max = 0, bass = 0; const v = [];
     for (let i = 0; i < BANDS; i++) { const from = edge(i), to = Math.max(from + 1, edge(i + 1)); let m = 0; for (let j = from; j < to; j++) m = Math.max(m, F[j]); v[i] = m / 255; max = Math.max(max, v[i]); if (i < 9) bass += v[i] / 9; }
     if (!duckTarget) top = Math.max(.12, max > top ? max : top + (max - top) * .004); // loudness the picture is scaled to; it holds still during a drop
@@ -2820,9 +2894,9 @@ async function listen() {
     const k = Math.min(1, Math.max(0, up / Math.max(.02, flux * 5) - .4)); peak = Math.max(peak, k);
     toTv({snd: b, k}); if (++nth % 3 === 0) { lamps(b.reduce((x, y) => x + y, 0) / BANDS / 255 * 1.8, peak); peak = 0; }
   };
-  let stop; try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),22)'], {type: 'text/javascript'}))); w.onmessage = hear; stop = () => w.terminate(); } catch { const t = setInterval(hear, 22); stop = () => clearInterval(t); }
-  a.onended = () => { stop(); ctx.close(); ear = null; toTv({snd: new Uint8Array(BANDS), k: 0, off: 1}); renderTv(); };
-  ear = {ctx, a}; renderTv();
+  let stop; try { const url = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),22)'], {type: 'text/javascript'})), w = new Worker(url); w.onmessage = hear; stop = () => { w.terminate(); URL.revokeObjectURL(url); }; } catch { const t = setInterval(hear, 22); stop = () => clearInterval(t); }
+  a.onended = deafen;
+  ear = {ctx, a, stop, mic: !tab}; renderTv();
 }
 function postStage() {
   if (!stageCh || STAGEPOP) return;
@@ -2837,7 +2911,7 @@ function postStage() {
   const up = (n ? [n] : []).concat(S.queue.filter(t => !t.err && t !== n)).slice(0, 4);
   mixW = w; mixId = w > .02 && o.t ? o.t.id : ''; if (!ear) lamps(-1, 0);
   const ci = S.set.tv === 'cinema' && Date.now() - tvAt < 6000; if (ci !== postStage.ci) { postStage.ci = ci; publishSoon(300); }
-  stageCh.postMessage({h: STAGEID, tv: S.set.tv, li: lit().slice(0, 24).map(([g, x]) => [g, x.hold ? 1 : 0]), now: d && d.t ? it(d.t) : null, inc: w > .02 && o.t ? it(o.t) : null, w,
+  stageCh.postMessage({h: STAGEID, o: performance.timeOrigin, tv: S.set.tv, li: lit().slice(0, 24).map(([g, x]) => [g, x.hold ? 1 : 0]), now: d && d.t ? it(d.t) : null, inc: w > .02 && o.t ? it(o.t) : null, w,
     cur: d ? posOf(d) : 0, dur: d && d.ready && safe(() => d.p.getDuration()) || 0,
     held: !!d && !mixing && d.st !== 1 && d.st !== 3, paused: !!d && !mixing && d.st === 2, up: up.map(it), join: party.room && !party.paused ? guestLink() : ''});
 }
@@ -2959,13 +3033,16 @@ $('#stExit').addEventListener('click', () => toggleStage(false));
 $('#stageBtn').addEventListener('click', () => toggleStage(true));
 $('#stagePopBtn').hidden = TOUCH || !stageCh;
 $('#stagePopBtn').addEventListener('click', openStage);
-$('#tvSeg').addEventListener('click', e => { const b = e.target.closest('button[data-tv]'); if (!b) return; S.set.tv = b.dataset.tv; save(); stagePostAt = 0; postStage(); if (S.set.tv === 'cinema') listen(); });
+$('#tvSeg').addEventListener('click', e => { const b = e.target.closest('button[data-tv]'); if (!b) return; S.set.tv = b.dataset.tv; save(); stagePostAt = 0; postStage(); if (S.set.tv === 'cinema') listen(); else if (ear && ear.mic) deafen(); });
 $('#tvEar').addEventListener('click', listen);
 $('#tvCut').addEventListener('click', () => toTv({cut: 1}));
+let dropOff = () => {};
 {
-  const b = $('#tvDrop'), on = () => { b.classList.add('on'); dropping = 1; duckOn(); lamps(-1, 0); }, off = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); dropping = 0; duckOff(); lamps(-1, 0); };
+  let at = 0; // a drop takes a moment to build, and quick presses would make the room flash
+  const b = $('#tvDrop'), on = () => { if (Date.now() - at < 500) return; b.classList.add('on'); dropping = 1; duckOn(); lamps(-1, 0); }, off = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); at = Date.now(); dropping = 0; duckOff(); lamps(-1, 0); };
+  dropOff = off;
   b.addEventListener('pointerdown', e => { safe(() => b.setPointerCapture(e.pointerId)); on(); });
-  for (const t of ['pointerup', 'pointercancel', 'blur']) b.addEventListener(t, off);
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(t, off);
   b.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); on(); } });
   b.addEventListener('keyup', e => { if (e.key === 'Enter') off(); });
 }
@@ -2976,6 +3053,8 @@ async function openStage() {
     const s = await getScreenDetails(), o = s.screens.find(x => x !== s.currentScreen);
     if (o) { at = `left=${o.availLeft},top=${o.availTop},width=${o.availWidth},height=${o.availHeight}`; far = true; }
   } catch {}
+  /* the first time, the browser asks about the second screen. After a slow answer it wants a new press to open a window */
+  if (navigator.userActivation && !navigator.userActivation.isActive) { toast(far ? 'Press TV. The window opens on your other screen.' : 'Press TV to open the window.'); return; }
   const w = window.open(location.pathname + '#stage=' + STAGEID, 'boothstage', 'popup,' + at);
   if (!w) { toast('The browser blocked the TV window. Allow pop-ups for this page, then press TV.'); return; }
   w.focus(); if (!document.body.classList.contains('blank')) toast(far ? 'The TV window is on your other screen. Click it to fill the screen.' : 'Drag the new window to the TV, then click it to fill the screen.');
@@ -3114,7 +3193,7 @@ qlist.addEventListener('drop', e => {
   const li = e.target.closest('li[data-u]');
   const from = S.queue.findIndex(t => t.u === dragU);
   const to = li ? S.queue.findIndex(t => t.u === li.dataset.u) : S.queue.length - 1;
-  if (from > -1 && to > -1 && from !== to) { const [t] = S.queue.splice(from, 1); t.pin = 1; S.queue.splice(to, 0, t); save(); }
+  if (from > -1 && to > -1 && from !== to) { const [t] = S.queue.splice(from, 1); t.pin = to < from ? 1 : 0; S.queue.splice(to, 0, t); save(); }
   dragU = null; renderQueue(); syncStandby();
 });
 qlist.addEventListener('dragend', () => { dragU = null; renderQueue(); });
@@ -3307,7 +3386,7 @@ $('#invLimit').addEventListener('change', e => { party.limit = Math.min(5, Math.
 $('#invCrowd').addEventListener('change', e => { party.crowd = e.target.checked; saveParty(); publishSoon(500); });
 $('#invCrateList').addEventListener('click', e => {
   const b = e.target.closest('button[data-cr]'); if (!b) return;
-  party.crates = party.crates.filter(c => c.r !== b.dataset.cr); S.queue = S.queue.filter(t => !t.crate);
+  party.crates = party.crates.filter(c => c.r !== b.dataset.cr); S.queue = S.queue.filter(t => t.crate !== b.dataset.cr);
   refuse(b.dataset.cr, 'rm'); renderInvite(); renderQueue(); syncStandby();
 });
 $('#welGo').addEventListener('click', e => { if (party.room) playStarter(); else startParty(e.currentTarget); });
@@ -3416,13 +3495,14 @@ function cinema(cv) {
   /* the same label the phones show, taken from the same drawing */
   const label = (i, id) => {
     const im = new Image(); im.onload = () => {
+      if (id !== (i === 1 ? a : b)) return; // a newer song came first
       const c = document.createElement('canvas'), k = 512 / 84; c.width = c.height = 512; c.getContext('2d').drawImage(im, -58 * k, -58 * k, 200 * k, 200 * k);
       gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     };
     im.src = 'data:image/svg+xml,' + encodeURIComponent(rec(id).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="1220" '));
   };
   const CAMS = [[[.5, 1.5, 5.4], [0, .15, .2], 1.55], [[-2.3, .95, 2.9], [.75, .1, -.5], 1.35], [[0, 8.6, 2.6], [0, 0, .25], 1.75], [[4.6, 3.1, 5.2], [-.3, 0, 0], 1.6]];
-  let run = false, t0 = 0, cam = 0, from = CAMS[0], move = 1, moveS = 1.8, camAt = 0, view = CAMS[0];
+  let run = false, raf = 0, t0 = 0, cam = 0, from = CAMS[0], move = 1, moveS = 1.8, camAt = 0, view = CAMS[0];
   let a = '', b = '', front = 0, aim = 0, spin = 0, hush = 0, hushTo = 0, kick = 0, lvl = 0, head = 8, acc = 0, still = true, heard = 0, q = .5, base = 0, frames = [];
   const now = new Float32Array(BANDS), want = new Float32Array(BANDS), row = new Uint8Array(BANDS), rings = Array.from({length: 8}, () => [0, 0, 0, 99]);
   let ringN = 0, burst = 0, fast = 0, slow = 0, chg = 0, power = 1;
@@ -3444,7 +3524,7 @@ function cinema(cv) {
   const go = (n, s) => { from = view; cam = n % CAMS.length; move = 0; moveS = s; camAt = performance.now(); };
   const setA = id => { a = id; label(1, id); gl.uniform3fv(u.ca, inks(id)); }, setB = id => { b = id; label(2, id); gl.uniform3fv(u.cb, inks(id)); };
   const frame = t => {
-    if (!run) return; requestAnimationFrame(frame);
+    if (!run) return; raf = requestAnimationFrame(frame); if (!cv.clientWidth || !cv.clientHeight) return;
     const dt = Math.min(.1, (t - t0) / 1000); t0 = t; if (dt <= 0) return;
     /* learn the screen's own pace at half size, go sharp, then give back only what this computer can't hold */
     frames.push(dt); if (frames.length >= 45) { const m = frames.sort((x, y) => x - y)[22]; frames = []; if (!base) { base = m; q = 1; } else if (m > base * 1.4 && q > .4) q -= .15; }
@@ -3474,7 +3554,7 @@ function cinema(cv) {
   };
   cv.addEventListener('webglcontextlost', () => { run = false; location.reload(); }); // rare: the graphics chip was reset, and the host fills the page again within a second
   return {
-    on(v) { if (v === run) return; run = v; if (v) { t0 = camAt = performance.now(); requestAnimationFrame(frame); } },
+    on(v) { if (v === run) return; run = v; cancelAnimationFrame(raf); if (v) { t0 = camAt = performance.now(); raf = requestAnimationFrame(frame); } },
     song(id, inc, w, held) {
       still = held; if (!a) setA(id);
       if (id !== a) { if (b !== id) { setB(id); front = 0; } aim = 1; }
@@ -3515,7 +3595,7 @@ function stageBoot() {
   const post = $('#rmPost'), type = $('#rmType');
   let pst = 'down', pKey = '', pT = 0;
   const fit = () => {
-    const W = type.clientWidth * .985, H = type.clientHeight, words = (type.dataset.t || 'Booth').split(' ');
+    const W = type.clientWidth * .985, H = type.clientHeight, words = (type.dataset.t || 'Booth').split(' '); if (!(W > 0 && H > 0)) return;
     const m = document.createElement('span'); m.style.cssText = 'position:absolute;visibility:hidden;font-size:100px'; type.append(m);
     const em = s => { m.textContent = s; return m.getBoundingClientRect().width / 100 || 1; };
     let best = null;
@@ -3597,7 +3677,7 @@ function stageBoot() {
     if (s.snd) { if (cine) { if (s.off) cine.deaf(); else cine.sound(s.snd, s.k); } return; }
     if (s.cut) { if (cine) cine.cut(); return; }
     if ('drop' in s) { if (cine) cine.drop(s.drop); return; }
-    if (s.fx) { floats(s.fx); if (cine) s.fx.forEach((n, i) => { if (n) cine.ring(EMO[i][1]); }); if (cine) cine.flare(s.g); return; }
+    if (s.fx) { floats(s.fx); if (cine) { cine.ring(EMO[s.fx.indexOf(Math.max(...s.fx))][1]); cine.flare(s.g); } return; }
     heard = Date.now(); show(s);
   };
   document.fonts.ready.then(() => { if (type.dataset.t) fit(); fitNow(); });
@@ -3608,6 +3688,7 @@ function stageBoot() {
   document.addEventListener('fullscreenchange', () => cl.toggle('full', !!document.fullscreenElement));
   let t; document.addEventListener('pointermove', () => { cl.add('awake'); clearTimeout(t); t = setTimeout(() => cl.remove('awake'), 2500); });
   const hello = () => { if (stageCh) stageCh.postMessage({h: STAGEID, hi: 1, gl: !!cine}); }; hello(); setInterval(hello, 1000);
+  addEventListener('pagehide', () => { if (stageCh) stageCh.postMessage({h: STAGEID, bye: 1}); });
   window.__tv = cine;
   dress($('#room'), STAGEID); setRec($('#rmRec'), STAGEID);
   requestWake();
