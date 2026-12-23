@@ -176,7 +176,7 @@ tl.set('#cine7', {opacity: 1}, 32.5);
 tl.set('#tv7', {opacity: 0}, 32.5);
 tl.to('#flash7', {opacity: 0, duration: .35, ease: 'power2.out'}, 32.5);
 tl.fromTo('#cine7', {scale: 1.12}, {scale: 1.02, duration: 3.5, ease: 'power2.out'}, 32.5);
-for (let i = 0; i < 18; i++) { const el = document.getElementById("rx" + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: -900 - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 30.6 + d); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
+for (let i = 0; i < 18; i++) { const el = document.getElementById("rx" + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: pick(-900, -1500) - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 30.6 + d); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
 words('#t7', 33.2, .14);
 out('#t7', 35.8);
 tl.to('#cine7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in'}, 35.9);
