@@ -34,8 +34,8 @@ body{overflow:hidden}
 .stage3d{position:absolute;inset:0;perspective:2600px;perspective-origin:50% 45%}
 .world{position:absolute;left:960px;top:540px;width:0;height:0;transform-style:preserve-3d}
 .layer{position:absolute;transform-style:preserve-3d}
-.beam{position:absolute;left:0;top:0;height:3px;transform-origin:0 50%;border-radius:2px;background:linear-gradient(90deg,#ffd21c00,#ffd21cff 50%,#ffd21c00);background-size:40% 100%;background-repeat:no-repeat;box-shadow:0 0 18px #ffd21c80}
-.beam::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#ffd21c38}
+.beam{position:absolute;left:0;top:0;height:6px;transform-origin:0 50%;border-radius:2px;background:linear-gradient(90deg,#ffd21c00,#ffd21cff 50%,#ffd21c00);background-size:40% 100%;background-repeat:no-repeat;box-shadow:0 0 18px #ffd21c80}
+.beam::before{content:"";position:absolute;inset:0;border-radius:inherit;background:#ffd21c55}
 /* the Mix key, at film size */
 .key{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;border-radius:44px;background:linear-gradient(#ffe36b,#ffd21c 42%,#f0c200);color:#17150d;font-weight:600;font-stretch:125%;letter-spacing:-.01em;box-shadow:inset 0 3px 0 #ffffffb3,inset 0 -9px 0 #00000029,0 3px 6px #00000059,0 36px 72px -30px #0000008c}
 .key span{font-size:150px;line-height:1}
@@ -241,8 +241,8 @@ function beam(el, a, b) {
   const ry = -Math.atan2(dz, dx) * 180 / Math.PI, rz = Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI;
   el.style.width = L + 'px'; el.style.transform = `translate3d(${a[0]}px,${a[1]}px,${a[2]}px) rotateY(${ry}deg) rotateZ(${rz}deg)`;
 }
-beam($('#bm1'), [-60, 150, 420], [40, 20, 0]);
-beam($('#bm2'), [200, -120, 0], [260, -260, -520]);
+beam($('#bm1'), [330, 40, 430], [260, 80, 0]);
+beam($('#bm2'), [-420, -300, 0], [-400, -380, -700]);
 
 /* ---------- the timeline: 120 BPM, a beat is 0.5 s, a bar is 2 s ---------- */
 const BEAT = 0.5, bar = n => n * 4 * BEAT;
@@ -272,9 +272,9 @@ tl.fromTo('#s2 .stage3d', {opacity: 0}, {opacity: 1, duration: .35, ease: 'power
 tl.to('#burst', {opacity: 0, duration: .4}, 4.15);
 tl.to('#w2', {z: -380, rotateX: 16, rotateY: -28, rotateZ: 3, duration: 2.6, ease: 'power3.inOut'}, 4.2);
 tl.to('#l-tv', {opacity: 1, duration: .4}, 5.3);
-tl.to('#l-tv', {z: -560, x: 250, y: -150, duration: 2.2, ease: 'expo.out'}, 5.4);
+tl.to('#l-tv', {z: -700, x: -300, y: -330, duration: 2.2, ease: 'expo.out'}, 5.4);
 tl.to('#l-ph', {opacity: 1, duration: .3}, 5.9);
-tl.fromTo('#l-ph', {z: 120, x: -80, y: 140}, {z: 430, x: -520, y: 60, duration: 2, ease: 'expo.out'}, 5.9);
+tl.fromTo('#l-ph', {z: 120, x: 160, y: 140}, {z: 430, x: 560, y: -40, duration: 2, ease: 'expo.out'}, 5.9);
 tl.to(['#bm1', '#bm2'], {opacity: 1, duration: .3, stagger: .25}, 7.0);
 tl.fromTo(['#bm1', '#bm2'], {backgroundPosition: '-60% 0'}, {backgroundPosition: '160% 0', duration: 1, ease: 'none', repeat: 2}, 7.0);
 tl.to('#wash1', {opacity: .55, duration: 1.4, ease: 'power2.inOut'}, 4.4);
@@ -354,7 +354,7 @@ tl.to('#tv7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in
 
 /* 8 · fold back into the key */
 gsap.set('#w8', {z: -380, rotateX: 16, rotateY: -24, rotateZ: 3});
-gsap.set('#m-tv', {z: -560, x: 250, y: -150}); gsap.set('#m-ph', {z: 430, x: -520, y: 60});
+gsap.set('#m-tv', {z: -700, x: -300, y: -330}); gsap.set('#m-ph', {z: 430, x: 560, y: -40});
 tl.fromTo('#s8 .stage3d', {opacity: 0}, {opacity: 1, duration: .4}, 36.0);
 tl.to(['#m-tv', '#m-ph'], {z: 0, x: 0, y: 0, duration: 1.4, ease: 'power3.inOut'}, 36.8);
 tl.to(['#m-tv', '#m-ph'], {opacity: 0, duration: .3}, 38.0);
