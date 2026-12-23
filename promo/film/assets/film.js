@@ -62,8 +62,8 @@ else { beam($('#bm1'), [430, 100, 330], [330, 120, 0]); beam($('#bm2'), [-300, -
 /* ---------- the timeline: 120 BPM, a beat is 0.5 s, a bar is 2 s ---------- */
 const BEAT = 0.5, bar = n => n * 4 * BEAT;
 const tl = gsap.timeline({paused: true});
-/* the 9:16 cut scales three panels up; GSAP owns their transform so their x and y moves still play */
-if (V) { gsap.set("#p4", {scale: 1.92}); gsap.set("#mix5", {scale: 1.24}); gsap.set("#p6", {scale: 2.1}); }
+/* three panels are scaled up; GSAP owns their transform, so their x and y moves still play */
+gsap.set("#p4", {scale: pick(1.85, 1.92)}); gsap.set("#mix5", {scale: pick(2, 1.24)}); gsap.set("#p6", {scale: pick(1.85, 2.1)});
 const words = (sel, at, gap = 0.067) => tl.fromTo(`${sel} .w`, {opacity: 0, filter: 'blur(10px)'}, {opacity: 1, filter: 'blur(0px)', duration: 0.18, stagger: gap, ease: 'power2.out'}, at);
 const out = (sel, at) => tl.to(sel, {opacity: 0, filter: 'blur(8px)', duration: 0.2, ease: 'power2.in'}, at);
 
@@ -81,8 +81,8 @@ tl.to('#burst', {scale: 460, duration: .45, ease: 'power3.in'}, 3.75);
 tl.to('#keylight', {opacity: 0, duration: .3}, 4.1);
 
 /* 2 · reveal the host screen out of the light, then pull back into three layers */
-const ZV = pick(0, -1500);
-gsap.set('#w2', {z: 900 + ZV * .4, rotateX: 0, rotateY: 0});
+const ZV = pick(0, -1100);
+gsap.set('#w2', {z: pick(900, -600), rotateX: 0, rotateY: 0});
 gsap.set(['#l-tv', '#l-ph'], {opacity: 0});
 gsap.set('#l-tv', {z: -10, scale: .99}); gsap.set('#l-ph', {z: 10});
 gsap.set(['#bm1', '#bm2'], {opacity: 0});
@@ -101,7 +101,7 @@ words('#t2a', 7.0); words('#t2b', 7.5);
 tl.to('#w2', {rotateY: pick(-24, -15), z: -330 + ZV, duration: 2.9, ease: 'none'}, 6.8);
 out(['#t2a', '#t2b'], 9.6);
 tl.to('#w2', {z: 600, rotateX: 4, rotateY: -6, duration: .6, ease: 'power3.in'}, 9.7);
-tl.to('#s2 .stage3d', {opacity: 0, filter: 'blur(14px)', duration: .3, ease: 'power2.in'}, 10.0);
+tl.to('#s2 .stage3d', {opacity: 0, filter: 'blur(14px)', duration: .25, ease: 'power2.in'}, 9.9);
 
 /* 3 · scan: the TV shows the code, the phone reads it, the party opens on the phone */
 gsap.set('#ph3', {y: 1000, rotate: 4});
@@ -177,6 +177,7 @@ tl.set('#tv7', {opacity: 0}, 32.5);
 tl.to('#flash7', {opacity: 0, duration: .35, ease: 'power2.out'}, 32.5);
 tl.fromTo('#cine7', {scale: 1.12}, {scale: 1.02, duration: 3.5, ease: 'power2.out'}, 32.5);
 for (let i = 0; i < 18; i++) { const el = document.getElementById('rx' + i), d = +el.dataset.d, t = 30.6 + d; tl.fromTo(el, {y: 0, scale: .5, rotate: 0}, {y: pick(-900, -1500) - (i % 4) * 60, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, t); tl.fromTo(el, {opacity: 0}, {opacity: 1, duration: .3}, t); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
+tl.fromTo('#dim7', {opacity: 0}, {opacity: 1, duration: .5, ease: 'power2.out'}, 33.0);
 words('#t7', 33.2, .14);
 out('#t7', 35.8);
 tl.to('#cine7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in'}, 35.9);
