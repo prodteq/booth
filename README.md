@@ -6,7 +6,7 @@ A calm, single-file host DJ web app for friend gatherings. One screen runs the p
 
 ## Who's building Booth
 
-Booth is built by [Abhinav Singh](https://www.linkedin.com/in/abhinavsingh91/) and [Siddhartha Chaturvedi](https://github.com/siddharthachaturvedi). It came out of a jam between two friends who love hosting parties and kept running into the same problem: whoever has the aux cord becomes the DJ for the night, and everyone else has to shout requests. Booth lets the host relax and the whole room shape the music.
+Booth is built by [Abhinav Singh](https://www.linkedin.com/in/abhinavsingh91/) and [Siddhartha Chaturvedi](https://www.linkedin.com/in/sidcai/). It came out of a jam between two friends who love hosting parties and kept running into the same problem: whoever has the aux cord becomes the DJ for the night, and everyone else has to shout requests. Booth lets the host relax and the whole room shape the music.
 
 ## Features
 
