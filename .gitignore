@@ -1,2 +1,9 @@
 BOOTH_HANDOFF.md
 .DS_Store
+promo/film/tools/node_modules
+promo/film/tools/package.json
+promo/film/tools/package-lock.json
+node_modules
+.hyperframes
+
+

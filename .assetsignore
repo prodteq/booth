@@ -1,0 +1,5 @@
+# Files the site never serves: the git history, film renders, review sheets and build tools
+promo/film/out
+promo/film/review
+promo/film/tools
+.git
