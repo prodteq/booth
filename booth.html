@@ -290,7 +290,15 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .acts{display:flex;gap:2px}
 @media (hover:hover){.list .row:not(.err) .acts{opacity:0;transition:opacity var(--d1)}.list .row:hover .acts,.list .row:focus-within .acts{opacity:1}}
 .row[draggable=true]{cursor:grab}
-.emptyq{display:grid;gap:var(--s2);justify-items:start;padding:var(--s5) var(--s4);margin:0 8px;border:1px dashed var(--line2);border-radius:var(--r-m)}
+.emptyq{display:grid;gap:var(--s2);justify-items:stretch;padding:var(--s4);margin:0 8px;border:1px dashed var(--line2);border-radius:var(--r-m)}
+.emptyq b.emptytitle{font-size:var(--t-m);font-weight:var(--w2)}
+.packgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--s2);width:100%;margin-top:var(--s1)}
+@media (min-width:600px){.packgrid{grid-template-columns:repeat(4,1fr)}}
+.packbtn{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:48px;padding:var(--s2) var(--s3);border-radius:var(--r-m);border:1px solid var(--line2);background:var(--bg);color:var(--ink);cursor:pointer;text-align:left;transition:background-color var(--d1),border-color var(--d1)}
+@media (hover:hover){.packbtn:hover{background:var(--raised);border-color:var(--ink)}}
+.packbtn b{display:block;font-size:var(--t-s);font-weight:var(--w2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.packbtn small{display:block;font-size:var(--t-xs);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.emptyadd{width:100%;margin-top:var(--s2)}
 .emptyq .dbtns{margin-top:var(--s2)}
 .emptyline{padding:var(--s3) 8px;color:var(--mute);font-size:var(--t-s)}
 .results{list-style:none;margin:0 0 var(--s3);padding:var(--s1);border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg);max-height:360px;overflow:auto}
@@ -1013,7 +1021,122 @@ const EMO = [['🔥', '#ffd21c', 'Fire'], ['💖', '#ff8ac6', 'Love it'], ['🙌
 /* a private YouTube link that opens a list of songs as one playlist, no sign-in */
 const mixLink = ids => 'https://www.youtube.com/watch_videos?video_ids=' + ids.join(',');
 
-const DEMO = ['OPf0YbXqDm0', 'JGwWNGJdvx8', 'kJQP7kiw5Fk', 'ZbZSe6N_BXs'];
+const PACKS = {
+  bollywood: [
+    { id: "jCEdTq3j-0U", title: "Gallan Goodiyaan", artist: "Dil Dhadakne Do" },
+    { id: "k4yXQkG2s1E", title: "Kala Chashma", artist: "Baar Baar Dekho" },
+    { id: "udra3Mfw2oo", title: "London Thumakda", artist: "Queen" },
+    { id: "qFkNATtc3mc", title: "Ghungroo", artist: "War" },
+    { id: "II2EO3Nw4m0", title: "Badtameez Dil", artist: "Yeh Jawaani Hai Deewani" },
+    { id: "0WtRNGubWGA", title: "Balam Pichkari", artist: "Yeh Jawaani Hai Deewani" },
+    { id: "NTHz9ephYTw", title: "Kar Gayi Chull", artist: "Kapoor & Sons" },
+    { id: "_KhQT-LGb-4", title: "Aankh Marey", artist: "Simmba" },
+    { id: "PaDaoNnOQaM", title: "Mauja Hi Mauja", artist: "Jab We Met" },
+    { id: "Y7G-tYRzwYY", title: "Subha Hone Na De", artist: "Desi Boyz" },
+    { id: "1cDoRqPnCXU", title: "Dilliwaali Girlfriend", artist: "Yeh Jawaani Hai Deewani" },
+    { id: "8LZgzAZ2lpQ", title: "Abhi Toh Party Shuru Hui Hai", artist: "Khoobsurat" },
+    { id: "Rd9wF5fAnVw", title: "Zingaat (Hindi)", artist: "Dhadak" },
+    { id: "wDIrpvH8MzE", title: "Desi Girl", artist: "Dostana" },
+    { id: "ufHLYw9q7vQ", title: "Chammak Challo", artist: "Ra.One" },
+    { id: "HoCwa6gnmM0", title: "Nashe Si Chadh Gayi", artist: "Befikre" },
+    { id: "2Z0Put0teCM", title: "Senorita", artist: "Zindagi Na Milegi Dobara" },
+    { id: "xWi8nDUjHGA", title: "Dil Chori", artist: "Sonu Ke Titu Ki Sweety" },
+    { id: "N_KpjLhJa1k", title: "High Heels Te Nachche", artist: "Ki & Ka" },
+    { id: "HqUeSjsYLNU", title: "Makhna", artist: "Drive" },
+    { id: "uQ763VvqiEM", title: "Suit Suit", artist: "Hindi Medium" },
+    { id: "1tVL11ULjYY", title: "The Humma Song", artist: "OK Jaanu" },
+    { id: "uBLq7QkYa_M", title: "Sauda Khara Khara", artist: "Good Newwz" },
+    { id: "58r8MDf5sxQ", title: "Sweetheart", artist: "Kedarnath" },
+    { id: "yIIGQB6EMAM", title: "Bom Diggy Diggy", artist: "Sonu Ke Titu Ki Sweety" }
+  ],
+  pop: [
+    { id: "6M6samPEMpM", title: "Everybody (Backstreet's Back)", artist: "Backstreet Boys" },
+    { id: "C-u5WLJ9Yk4", title: "...Baby One More Time", artist: "Britney Spears" },
+    { id: "gJLIiF15wjQ", title: "Wannabe", artist: "Spice Girls" },
+    { id: "Eo-KmOd3i7s", title: "Bye Bye Bye", artist: "*NSYNC" },
+    { id: "DUT5rEU6pqM", title: "Hips Don't Lie", artist: "Shakira ft. Wyclef Jean" },
+    { id: "CvBfHwUxHIk", title: "Umbrella", artist: "Rihanna ft. JAY-Z" },
+    { id: "ViwtNLUqkMY", title: "Crazy In Love", artist: "Beyoncé ft. JAY-Z" },
+    { id: "3gOHvDP_vCs", title: "SexyBack", artist: "Justin Timberlake ft. Timbaland" },
+    { id: "uSD4vsh1zDA", title: "I Gotta Feeling", artist: "Black Eyed Peas" },
+    { id: "qrO4YZeyl0I", title: "Bad Romance", artist: "Lady Gaga" },
+    { id: "QGJuMBdaqIw", title: "Firework", artist: "Katy Perry" },
+    { id: "GxBSyx85Kp8", title: "Yeah!", artist: "Usher ft. Lil Jon, Ludacris" },
+    { id: "0J3vgcE5i2o", title: "Promiscuous", artist: "Nelly Furtado ft. Timbaland" },
+    { id: "Kgjkth6BRRY", title: "Hollaback Girl", artist: "Gwen Stefani" },
+    { id: "kIDWgqDBNXA", title: "Genie In A Bottle", artist: "Christina Aguilera" },
+    { id: "EDwb9jOVRtU", title: "Hung Up", artist: "Madonna" },
+    { id: "FrLequ6dUdM", title: "No Scrubs", artist: "TLC" },
+    { id: "sQgd6MccwZc", title: "Say My Name", artist: "Destiny's Child" },
+    { id: "R7UrFYvl5TE", title: "Since U Been Gone", artist: "Kelly Clarkson" },
+    { id: "PWgvGjAhvIw", title: "Hey Ya!", artist: "Outkast" },
+    { id: "TIy3n2b7V9k", title: "Sk8er Boi", artist: "Avril Lavigne" },
+    { id: "p47fEXGabaY", title: "Livin' La Vida Loca", artist: "Ricky Martin" },
+    { id: "XPpTgCho5ZA", title: "This Love", artist: "Maroon 5" },
+    { id: "b7k0a5hYnSI", title: "Unwritten", artist: "Natasha Bedingfield" },
+    { id: "AV4smtJrIOM", title: "Everytime We Touch", artist: "Cascada" }
+  ],
+  hiphop: [
+    { id: "5qm8PH4xAss", title: "In Da Club", artist: "50 Cent" },
+    { id: "YVkUvmDQ3HY", title: "Without Me", artist: "Eminem" },
+    { id: "_CL6n0FJZpk", title: "Still D.R.E.", artist: "Dr. Dre ft. Snoop Dogg" },
+    { id: "GtUVQei3nX4", title: "Drop It Like It's Hot", artist: "Snoop Dogg ft. Pharrell Williams" },
+    { id: "gG_dA32oH44", title: "Ni**as In Paris", artist: "JAY-Z & Kanye West" },
+    { id: "uxpDa-c-4Mc", title: "Hotline Bling", artist: "Drake" },
+    { id: "tvTRZJ-4EyI", title: "HUMBLE.", artist: "Kendrick Lamar" },
+    { id: "PEGccV-NOm8", title: "Bodak Yellow", artist: "Cardi B" },
+    { id: "6ONRf7h3Mdk", title: "SICKO MODE", artist: "Travis Scott ft. Drake" },
+    { id: "U2waT9TxPU0", title: "Low", artist: "Flo Rida ft. T-Pain" },
+    { id: "dBrRBZy8OTs", title: "Buy U a Drank (Shawty Snappin')", artist: "T-Pain ft. Yung Joc" },
+    { id: "cjIvu7e6Wq8", title: "Work It", artist: "Missy Elliott" },
+    { id: "GeZZr_p6vB8", title: "Hot In Herre", artist: "Nelly" },
+    { id: "tw429JGL5zo", title: "Move Bitch", artist: "Ludacris ft. Mystikal, I-20" },
+    { id: "fGx6K90TmCI", title: "X Gon' Give It To Ya", artist: "DMX" },
+    { id: "fPO76Jlnz6c", title: "Gangsta's Paradise", artist: "Coolio ft. L.V." },
+    { id: "QK8mJJJvaes", title: "Thrift Shop", artist: "Macklemore & Ryan Lewis ft. Wanz" },
+    { id: "UceaB4D0jpo", title: "rockstar", artist: "Post Malone ft. 21 Savage" },
+    { id: "S-sJp1FfG7Q", title: "Bad and Boujee", artist: "Migos ft. Lil Uzi Vert" },
+    { id: "xvZqHgFz51I", title: "Mask Off", artist: "Future" },
+    { id: "1Vf4mMCpNY0", title: "A Milli", artist: "Lil Wayne" },
+    { id: "y2ak_oBeC-I", title: "All The Way Up", artist: "Fat Joe, Remy Ma ft. French Montana" },
+    { id: "CTFtOOh47oo", title: "Unforgettable", artist: "French Montana ft. Swae Lee" },
+    { id: "Kbj2Zss-5GY", title: "Praise The Lord (Da Shine)", artist: "A$AP Rocky ft. Skepta" },
+    { id: "w9uWPBDHEKE", title: "WHATS POPPIN", artist: "Jack Harlow" }
+  ],
+  dance: [
+    { id: "FGBhQbmPwH8", title: "One More Time", artist: "Daft Punk" },
+    { id: "_ovdm2yX4MA", title: "Levels", artist: "Avicii" },
+    { id: "ebXbLfLACGM", title: "Summer", artist: "Calvin Harris" },
+    { id: "1y6smkh6c-0", title: "Don't You Worry Child", artist: "Swedish House Mafia ft. John Martin" },
+    { id: "JRfuAukYTKg", title: "Titanium", artist: "David Guetta ft. Sia" },
+    { id: "nCg3ufihKyU", title: "The Business", artist: "Tiësto" },
+    { id: "u31thuMehjM", title: "Losing It", artist: "FISHER" },
+    { id: "93ASUImTedo", title: "Latch", artist: "Disclosure ft. Sam Smith" },
+    { id: "KE2SSftvFU4", title: "Piece Of Your Heart", artist: "Meduza ft. Goodboys" },
+    { id: "a7SouU3ECpU", title: "Heroes (we could be)", artist: "Alesso ft. Tove Lo" },
+    { id: "gCYcHz2k5x0", title: "Animals", artist: "Martin Garrix" },
+    { id: "qetW6R9Jxs4", title: "Call On Me", artist: "Eric Prydz" },
+    { id: "6rHngwaJKUE", title: "Ghosts 'n' Stuff", artist: "deadmau5 ft. Rob Swire" },
+    { id: "IxxstCcJlsc", title: "Clarity", artist: "Zedd ft. Foxes" },
+    { id: "Ps2Jc28tQrw", title: "Show Me Love", artist: "Robin S" },
+    { id: "sCz5y84dwuA", title: "(It Goes Like) Nanana", artist: "Peggy Gou" },
+    { id: "Cl6Rz1Uvi2M", title: "Delilah (pull me out of this)", artist: "Fred again.." },
+    { id: "KDxJlW6cxRk", title: "Ocean Drive", artist: "Duke Dumont" },
+    { id: "y7fudcFIlZs", title: "On My Knees", artist: "RÜFÜS DU SOL" },
+    { id: "YqeW9_5kURI", title: "Lean On", artist: "Major Lazer & DJ Snake ft. MØ" },
+    { id: "PT2_F-1esPk", title: "Closer", artist: "The Chainsmokers ft. Halsey" },
+    { id: "5XR7naZ_zZA", title: "Runaway (U & I)", artist: "Galantis" },
+    { id: "2Y6Nne8RvaA", title: "This Girl", artist: "Kungs vs Cookin' on 3 Burners" },
+    { id: "BS46C2z5lVE", title: "My Love", artist: "Route 94 ft. Jess Glynne" },
+    { id: "FMrIy9zm7QY", title: "The Rockafeller Skank", artist: "Fatboy Slim" }
+  ]
+};
+const PACK_META = {
+  bollywood: { name: 'Bollywood party', hint: '25 high-energy dance hits' },
+  pop: { name: '90s/00s pop', hint: '25 singalong throwback anthems' },
+  hiphop: { name: 'Hip hop', hint: '25 classic & modern bangers' },
+  dance: { name: 'Dance/house', hint: '25 festival & club crowd-pleasers' }
+};
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('booth.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -1500,12 +1623,20 @@ async function addFromText(text, next) {
     else if (r.type === 'ytlist') { toast('Importing the playlist…'); (await importPlaylist(r.list)).forEach(id => items.push({id})); }
     else if (r.type === 'am') { const hit = await appleToYouTube(r); if (hit) items.push(hit); }
     else if (r.type === 'sp') { const hit = await spotifyToYouTube(r); if (hit) items.push(hit); }
-    else if (r.type === 'amalbum') toast('That’s an album or playlist link. Share a single song from Apple Music.');
-    else if (r.type === 'spalbum') toast('That’s an album or playlist link. Share a single song from Spotify.');
+    else if (r.type === 'amalbum') toast('Apple Music playlists can’t be read without an account. Paste a YouTube Music playlist link, or tap a pack.');
+    else if (r.type === 'spalbum') toast('Spotify playlists can’t be read without an account. Paste a YouTube Music playlist link, or tap a pack.');
     else if (r.type === 'spshort' || r.type === 'spotify') toast('Open that Spotify link to copy the full track URL, or type the song name above.');
   }
   if (items.length) addTracks(items, next);
   return saw;
+}
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 function addTracks(items, next) {
   const want = new Set(items.map(it => it.id));
@@ -1888,9 +2019,10 @@ async function loadMyPlaylists(force) {
   finally { myPlaylistsLoading = false; renderLibrary(); }
 }
 async function fetchPlaylistTracks(listId) {
-  if (listId === '__demo') {
-    const items = DEMO.map(id => ({u: uid(), id, title: '', author: '', dur: ''}));
-    await fetchMeta(items); return items.filter(t => !t.err);
+  if (listId.startsWith('__pack_')) {
+    const pk = listId.slice(7), p = PACKS[pk];
+    if (p) return p.map(t => ({u: uid(), id: t.id, title: t.title, author: t.artist, dur: ''}));
+    return [];
   }
   if (listId === '__likes' && ytTokenOk()) {
     try {
@@ -1941,7 +2073,7 @@ async function openLibPlaylist(id, title, mine) {
   const items = await fetchPlaylistTracks(id);
   if (libView !== cur) return;
   cur.loading = false; cur.items = items;
-  if (!mine && id !== '__demo' && id !== '__likes' && items.length) {
+  if (!mine && !id.startsWith('__pack_') && id !== '__likes' && items.length) {
     if (cur.title === 'Imported playlist' && hasYtApi()) {
       try { const pj = await api('playlists', {part: 'snippet', id}); const p0 = pj.items && pj.items[0]; if (p0 && p0.snippet && p0.snippet.title) cur.title = unent(p0.snippet.title); } catch {}
     }
@@ -1973,10 +2105,16 @@ function renderLibrary() {
     myPlaylistsLoading ? '<li class="emptyline">Loading your playlists…</li>'
     : myPlaylists.map(p => `<li class="row plrow" data-open="${esc(p.id)}" data-title="${esc(p.title)}" data-mine="1">${p.thumb ? `<img class="th" src="${esc(p.thumb)}" alt="" loading="lazy">` : `<div class="plth">${IC.list}</div>`}<div class="meta"><b>${esc(p.title)}</b><span>${p.count} song${p.count === 1 ? '' : 's'}</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="${esc(p.id)}">Queue</button></div></li>`).join('')
   }</ol></div>` : '';
+  const packRows = `<div class="libsec"><h3>Starter packs</h3><ol class="list">${
+    Object.entries(PACKS).map(([k, list]) => {
+      const meta = PACK_META[k];
+      return `<li class="row plrow" data-open="__pack_${esc(k)}" data-title="${esc(meta.name)}"><img class="th" src="${thumb(list[0].id)}" alt="" loading="lazy"><div class="meta"><b>${esc(meta.name)}</b><span>${esc(meta.hint)}</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="__pack_${esc(k)}">Queue</button></div></li>`;
+    }).join('')
+  }</ol></div>`;
   const savedRows = `<div class="libsec"><h3>Playlists</h3><form class="add" id="libAddf" autocomplete="off"><input id="libUrl" type="text" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" spellcheck="false"><button class="btn" type="submit">Open</button></form><ol class="list">${
     S.playlists.map(p => `<li class="row plrow" data-open="${esc(p.id)}" data-title="${esc(p.title)}"><img class="th" src="${thumb(p.ids[0] || '')}" alt="" loading="lazy"><div class="meta"><b>${esc(p.title)}</b><span>${p.ids.length} song${p.ids.length === 1 ? '' : 's'}</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="${esc(p.id)}">Queue</button><button class="ib" type="button" data-rmpl="${esc(p.id)}" title="Remove saved playlist" aria-label="Remove saved playlist">${IC.x}</button></div></li>`).join('')
-  }<li class="row plrow" data-open="__demo" data-title="Starter party set"><img class="th" src="${thumb(DEMO[0])}" alt="" loading="lazy"><div class="meta"><b>Starter party set</b><span>4 upbeat crowd-pleasers</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="__demo">Queue</button></div></li></ol></div>`;
-  box.innerHTML = acctHtml + mineRows + savedRows;
+  }</ol></div>`;
+  box.innerHTML = acctHtml + mineRows + packRows + savedRows;
 }
 let savingYt = false;
 async function saveSetToYouTube() {
@@ -2659,7 +2797,9 @@ async function startParty(b) {
   try { if (!TOUCH && stageCh) openStage(); await openParty(); } finally { b.disabled = false; }
 }
 function playStarter() {
-  addTracks(DEMO.map(id => ({id})), false);
+  const p = PACKS.bollywood || Object.values(PACKS)[0];
+  const items = shuffle(p).map(t => ({id: t.id, title: t.title, author: t.artist}));
+  addTracks(items, false);
   if (!live && ytOk) mixNow(); // the same press starts the music
 }
 
@@ -3089,7 +3229,9 @@ function renderQueue() {
     return;
   }
   if (!q.length) {
-    list.innerHTML = `<li class="emptyq"><b>${esc(T.emptyTitle)}</b><span class="sub">${T.emptyBody[PLAT]} Or type above to search YouTube, or browse the Library tab.</span><div class="dbtns"><button class="btn" type="button" data-a="demo">Add the starter set</button><button class="btn" type="button" data-a="lib">Open library</button></div></li>`;
+    list.innerHTML = `<li class="emptyq"><b class="emptytitle">Start the party</b><span class="sub">One tap queues a starter pack and drops the first song.</span><div class="packgrid">${
+      Object.entries(PACK_META).map(([k, meta]) => `<button class="packbtn" type="button" data-pack="${esc(k)}"><b>${esc(meta.name)}</b><small>${esc(meta.hint)}</small></button>`).join('')
+    }</div><form class="add emptyadd" id="emptyAddf" autocomplete="off"><input id="emptyUrl" type="text" placeholder="Or paste a YouTube or YouTube Music playlist link" aria-label="YouTube playlist link" spellcheck="false"><button class="btn" type="submit">Open</button></form></li>`;
     return;
   }
   const firstOk = q.findIndex(t => !t.err);
@@ -3499,8 +3641,17 @@ $('#decks').addEventListener('keydown', e => {
 
 const qlist = $('#qlist');
 qlist.addEventListener('click', e => {
-  const b = e.target.closest('button[data-a]'); if (!b) return;
-  if (b.dataset.a === 'demo') { addTracks(DEMO.map(id => ({id})), false); return; }
+  const b = e.target.closest('button[data-a], button[data-pack]'); if (!b) return;
+  if (b.dataset.pack) {
+    const k = b.dataset.pack, p = PACKS[k];
+    if (p && p.length) {
+      const items = shuffle(p).map(t => ({id: t.id, title: t.title, author: t.artist}));
+      addTracks(items, false);
+      if (ytOk && !live) startFirst();
+      else if (!ytOk) toast('Press Start when ready');
+    }
+    return;
+  }
   if (b.dataset.a === 'lib') { showTab('lib'); return; }
   if (b.dataset.a === 'help') { openSheet(true); return; }
   const li = b.closest('li[data-u]'); if (!li) return;
@@ -3511,6 +3662,15 @@ qlist.addEventListener('click', e => {
   else if (b.dataset.a === 'top') { t.pin = 1; S.queue.splice(i, 1); S.queue.unshift(t); }
   else if (b.dataset.a === 'retry') { t.pin = 1; delete t.err; S.queue.splice(i, 1); S.queue.unshift(t); }
   save(); renderQueue(); syncStandby();
+});
+qlist.addEventListener('submit', async e => {
+  if (e.target.id !== 'emptyAddf') return;
+  e.preventDefault();
+  const inp = $('#emptyUrl'), v = inp && inp.value.trim();
+  if (!v) return;
+  const saw = await addFromText(v, false);
+  if (saw) inp.value = '';
+  else search(v);
 });
 let dragU = null;
 qlist.addEventListener('dragstart', e => { const li = e.target.closest('li[data-u]'); if (!li) return; dragU = li.dataset.u; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-booth', dragU); li.classList.add('dragging'); });
