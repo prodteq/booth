@@ -24,6 +24,7 @@ STYLES = {
     'pop-house': ['clean pop house', 'bright piano chords', 'glossy synth plucks', '120 BPM', 'instrumental', 'Apple style product launch film'],
 }
 for name, styles in STYLES.items():
+    if os.path.exists(f'{OUT}/music-{name}.mp3'): continue  # made on an earlier run
     # the plan's shape changed between SDK versions: try the newest first, then the older one, then one prompt
     plans = [
         {'chunks': [{'text': text, 'durationMs': ms, 'positiveStyles': styles + pos, 'negativeStyles': ['vocals with lyrics', 'lo-fi', 'muddy mix'] + neg} for text, ms, pos, neg in SECTIONS]},
@@ -54,6 +55,7 @@ SFX = {
     'scan': ('short bright digital scan beep chirp, clean, friendly', 0.6),
 }
 for name, (text, sec) in SFX.items():
+    if os.path.exists(f'{OUT}/sfx-{name}.mp3'): continue  # made on an earlier run
     audio = el.text_to_sound_effects.convert(text=text, duration_seconds=sec, prompt_influence=0.6)
     with open(f'{OUT}/sfx-{name}.mp3', 'wb') as f:
         for chunk in audio:
