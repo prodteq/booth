@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booth demo · TV window</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#host{position:fixed;left:0;top:0;width:1280px;height:800px;opacity:0;pointer-events:none}#tv{position:fixed;inset:0;width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<!-- the TV window listens to a host tab. Here both run in one page: the host is hidden, the TV fills the screen.
+     ?scene=tv (Crowd) or cinema, &theme=dark|light -->
+<iframe id="host" title="Host" aria-hidden="true" tabindex="-1"></iframe>
+<iframe id="tv" title="TV"></iframe>
+<script>
+const q = new URLSearchParams(location.search), scene = q.get('scene') || 'tv', theme = q.get('theme') || 'dark';
+const host = document.getElementById('host');
+host.src = '../booth.html?demo=1&scene=' + encodeURIComponent(scene) + '&theme=' + encodeURIComponent(theme);
+host.onload = () => {
+  const wait = () => { const id = host.contentWindow.sessionStorage.getItem('booth.stage'); if (!id) return setTimeout(wait, 50);
+    document.getElementById('tv').src = '../booth.html?demo=1&theme=' + encodeURIComponent(theme) + '#stage=' + encodeURIComponent(id); };
+  wait();
+};
+</script>
+</body>
+</html>
