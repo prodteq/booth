@@ -1390,7 +1390,7 @@ function mixNow(key, hold) {
 let early = null;
 function getReady(left) {
   const k = standbyKey(), d = D[k], t = d.t, now = performance.now();
-  if (!(left < 45) || left < 3 || IOS || pin || peek || !t || t.err || !d.ready) return;
+  if (!(left < 45) || left < 3 || IOS || pin || peek || !t || t.err || !d.ready || awayOf() > .01) return; // a hand on the crossfader decides
   if (nextUp() !== t && !isPlaying(d)) { syncStandby(); return; } // the host changed the order meanwhile
   if (!early || early.u !== t.u) {
     if (arrange()) return; // a better fit goes first: its deck is cued now
