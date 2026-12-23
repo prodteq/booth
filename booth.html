@@ -1061,7 +1061,7 @@ function renderTheme() {
 }
 function applyTheme(mode) {
   S.set.theme = ['auto', 'light', 'dark'].includes(mode) ? mode : 'auto';
-  safe(() => localStorage.setItem('booth.theme', S.set.theme));
+  if (!DEMO_ON) safe(() => localStorage.setItem('booth.theme', S.set.theme));
   if (!GUEST) save();
   renderTheme();
 }
@@ -2601,7 +2601,8 @@ async function publishNow() {
   catch (e) { if (P !== p) return; lastPub = ''; setRelay(e.limit ? 'limit' : 'down'); pubT = setTimeout(() => { pubT = 0; publishNow(); }, e.limit ? 60000 : 15000); }
 }
 const guestLink = () => {
-  const u = new URL(DEMO_ON ? 'https://vibemydj.com/booth.html' : location.href); u.search = ''; u.hash = '';
+  if (DEMO_ON) return 'https://vibemydj.com/'; // the demo's code leads to the site, never to a party
+  const u = new URL(location.href); u.search = ''; u.hash = '';
   if (u.pathname.endsWith('/')) u.pathname += 'booth.html';
   const base = P ? P.base : relayBase();
   return u.href + '#p=' + party.room.match(/.{4}/g).join('-') + (base ? '&r=' + encodeURIComponent(base) : '');
@@ -3174,15 +3175,17 @@ function togglePlay() {
 }
 /* second-window stage: the host broadcasts what the room should see; the stage window only listens.
    The id ties a stage to the tab that opened it, and survives a reload of that tab */
-const stageCh = !GUEST && 'BroadcastChannel' in window ? new BroadcastChannel('booth-stage') : null;
-let STAGEID = STAGEPOP ? HASH.get('stage') || '' : safe(() => sessionStorage.getItem('booth.stage')) || uid();
-if (!VIEWER) safe(() => sessionStorage.setItem('booth.stage', STAGEID));
+/* demo mode gets its own channel and id, so a demo tab can never drive a live TV window */
+const STAGEKEY = DEMO_ON ? 'booth.stage.demo' : 'booth.stage';
+const stageCh = !GUEST && 'BroadcastChannel' in window ? new BroadcastChannel(DEMO_ON ? 'booth-stage-demo' : 'booth-stage') : null;
+let STAGEID = STAGEPOP ? HASH.get('stage') || '' : safe(() => sessionStorage.getItem(STAGEKEY)) || uid();
+if (!VIEWER) safe(() => sessionStorage.setItem(STAGEKEY, STAGEID));
 let stagePostAt = 0, tvAt = 0, tvGl = true;
 const toTv = m => { if (stageCh) stageCh.postMessage({h: STAGEID, ...m}); };
 if (stageCh && !STAGEPOP) stageCh.onmessage = e => { const m = e.data; if (!m || m.h !== STAGEID) return;
   if (m.hi) { tvAt = Date.now(); tvGl = m.gl; }
   else if (m.bye) { tvAt = 0; renderTv(); setTimeout(() => { if (!tvAt) deafen(); }, 4000); } // a reload of the TV window comes back sooner
-  else if (m.o < performance.timeOrigin) { STAGEID = uid(); safe(() => sessionStorage.setItem('booth.stage', STAGEID)); } // a copied tab: the first one keeps the TV
+  else if (m.o < performance.timeOrigin) { STAGEID = uid(); safe(() => sessionStorage.setItem(STAGEKEY, STAGEID)); } // a copied tab: the first one keeps the TV
 };
 function renderTv() {
   const open = Date.now() - tvAt < 3500, cine = S.set.tv === 'cinema';
@@ -3386,7 +3389,7 @@ async function openStage() {
   } catch {}
   /* the first time, the browser asks about the second screen. After a slow answer it wants a new press to open a window */
   if (navigator.userActivation && !navigator.userActivation.isActive) { toast(far ? 'Press TV. The window opens on your other screen.' : 'Press TV to open the window.'); return; }
-  const w = window.open(location.pathname + '#stage=' + STAGEID, 'boothstage', 'popup,' + at);
+  const w = window.open(location.pathname + (DEMO_ON ? location.search : '') + '#stage=' + STAGEID, 'boothstage', 'popup,' + at);
   if (!w) { toast('The browser blocked the TV window. Allow pop-ups for this page, then press TV.'); return; }
   w.focus(); if (!document.body.classList.contains('blank')) toast(far ? 'The TV window is on your other screen. Click it to fill the screen.' : 'Drag the new window to the TV, then click it to fill the screen.');
 }

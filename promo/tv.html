@@ -16,7 +16,7 @@ const q = new URLSearchParams(location.search), scene = q.get('scene') || 'tv', 
 const host = document.getElementById('host');
 host.src = '../booth.html?demo=1&scene=' + encodeURIComponent(scene) + '&theme=' + encodeURIComponent(theme);
 host.onload = () => {
-  const wait = () => { const id = host.contentWindow.sessionStorage.getItem('booth.stage'); if (!id) return setTimeout(wait, 50);
+  const wait = () => { const id = host.contentWindow.sessionStorage.getItem('booth.stage.demo'); if (!id) return setTimeout(wait, 50);
     document.getElementById('tv').src = '../booth.html?demo=1&theme=' + encodeURIComponent(theme) + '#stage=' + encodeURIComponent(id); };
   wait();
 };
