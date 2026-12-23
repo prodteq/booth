@@ -278,6 +278,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .add input::placeholder{color:var(--mute)}
 .add input:focus{border-color:var(--ink);outline:0}
 .hint{margin:var(--s2) 2px var(--s3);font-size:var(--t-xs);color:var(--mute)}
+.list .hint{margin:0 10px var(--s2)}.list .hint b{color:var(--ink)}
 .list{list-style:none;margin:0 -8px;padding:0;display:grid;align-content:start;gap:2px;overflow:auto;min-height:0;flex:1}
 .row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:var(--s3);align-items:center;padding:6px 8px;border-radius:var(--r-m);transition:background-color var(--d1)}
 @media (hover:hover){.row:hover{background:var(--raised)}}
@@ -950,6 +951,7 @@ const T = {
   redo: ['Redo last mix', 'Plays the last mix again from 15 seconds before it. The queue does not change.'],
   cueResetDone: song => `“${song}” plays from the top again.`,
   onBeat: '. The beats match.',
+  bpm: '<b>BPM is not from YouTube.</b> Booth adds it, with data from <a href="https://musicbrainz.org" target="_blank" rel="noopener">MusicBrainz</a> and <a href="https://acousticbrainz.org" target="_blank" rel="noopener">AcousticBrainz</a>.',
   beat: ['Booth listens to this tab and lines up the next song’s drums with this one’s. The sound stays in this browser', 'Booth plays half a minute of each new song and learns its beat. The sound stays in this browser'],
   check: (song, n) => `Listening to “${song}”${n ? `, ${n} more to go` : ''}. You can turn the computer’s sound down: Booth still hears it.`,
   rowUp: 'Move up', rowNext: 'Play next', rowRemove: 'Remove',
@@ -1245,7 +1247,7 @@ function pushHistory(t) {
    tab, when the host allows it. A profile is a few numbers. It stays in this browser */
 const profs = new Map((store.get('profs', []) || []).filter(e => Array.isArray(e) && VALID.test(e[0]) && e[1]));
 const profOf = t => (t && profs.get(t.id)) || {};
-const bpmOf = t => { const p = profOf(t), b = p.i ? 60 / p.i[1] : p.b; return b ? Math.round(b) : 0; };
+const bpmOf = t => Math.round(profOf(t).b || 0); // shown to people, so only from open data, never from listening
 let profT = 0;
 function learn(id, o) {
   const p = {...profs.get(id), ...o}; profs.delete(id); profs.set(id, p); if (profs.size > 600) profs.delete(profs.keys().next().value);
@@ -3325,7 +3327,7 @@ function renderQueue() {
     return;
   }
   const firstOk = q.findIndex(t => !t.err);
-  list.innerHTML = q.map((t, i) => {
+  list.innerHTML = (q.some(t => !t.err && bpmOf(t)) ? `<li class="hint">${T.bpm}</li>` : '') + q.map((t, i) => {
     const c = S.cues[t.id] || {}, nm = names(t);
     const nv = (t.v || []).length, sub = t.err ? (t.err === 'start' ? 'Didn’t start. Retry or remove.' : (t.err === 101 || t.err === 150 ? 'Blocked outside YouTube. Find another version.' : 'Can’t play this one.'))
       : [nv ? T.votes(nv) : '', t.g ? T.by(t.by) : t.crate ? T.crate(t.by) : '', nm.artist, bpmOf(t) ? bpmOf(t) + ' BPM' : '', c.start ? 'starts ' + fmt(c.start) : '', c.out ? 'mixes out ' + fmt(c.out) : ''].filter(Boolean).join(' · ');
