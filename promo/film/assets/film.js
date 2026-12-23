@@ -90,7 +90,7 @@ tl.fromTo('#s2 .stage3d', {opacity: 0}, {opacity: 1, duration: .35, ease: 'power
 tl.to('#burst', {opacity: 0, duration: .4}, 4.15);
 tl.to('#w2', {z: -380 + ZV, rotateX: 16, rotateY: pick(-28, -18), rotateZ: 3, duration: 2.6, ease: 'power3.inOut'}, 4.2);
 tl.to('#l-tv', {opacity: 1, duration: .4}, 5.3);
-tl.to('#l-tv', {z: -700, x: pick(-160, 0), y: pick(-640, -700), duration: 2.2, ease: 'expo.out'}, 5.4);
+tl.to('#l-tv', {z: -700, x: pick(-160, -130), y: pick(-640, -700), duration: 2.2, ease: 'expo.out'}, 5.4);
 tl.set('#l-ph', {opacity: 1}, 5.9);
 tl.fromTo('#l-ph', {z: 330, x: pick(1700, 60), y: pick(100, 1900)}, {z: 330, x: pick(640, 60), y: pick(100, 560), duration: 1.4, ease: 'expo.out'}, 5.9);
 tl.to(['#bm1', '#bm2'], {opacity: 1, duration: .3, stagger: .25}, 7.0);
@@ -184,7 +184,7 @@ tl.to('#cine7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.
 
 /* 8 · fold back into the key */
 gsap.set('#w8', {z: -380 + ZV, rotateX: 16, rotateY: pick(-24, -15), rotateZ: 3});
-gsap.set('#m-tv', {z: -700, x: pick(-160, 0), y: pick(-640, -700)}); gsap.set('#m-ph', {z: 330, x: pick(640, 60), y: pick(100, 560)});
+gsap.set('#m-tv', {z: -700, x: pick(-160, -130), y: pick(-640, -700)}); gsap.set('#m-ph', {z: 330, x: pick(640, 60), y: pick(100, 560)});
 tl.fromTo('#s8 .stage3d', {opacity: 0}, {opacity: 1, duration: .4}, 36.0);
 tl.to(['#m-tv', '#m-ph'], {z: 0, x: 0, y: 0, duration: 1.4, ease: 'power3.inOut'}, 36.8);
 tl.to(['#m-tv', '#m-ph'], {opacity: 0, duration: .3}, 38.0);
