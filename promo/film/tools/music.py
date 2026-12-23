@@ -50,7 +50,7 @@ SFX = {
     'whoosh-2': ('short deep swoosh pass by, cinematic, clean', 0.8),
     'scratch': ('short DJ vinyl scratch, two quick strokes', 0.8),
     'riser': ('short white noise riser building for two seconds into silence', 2.0),
-    'pop': ('soft bubbly UI pop, friendly, clean', 0.4),
+    'pop': ('soft bubbly UI pop, friendly, clean', 0.5),
     'scan': ('short bright digital scan beep chirp, clean, friendly', 0.6),
 }
 for name, (text, sec) in SFX.items():
