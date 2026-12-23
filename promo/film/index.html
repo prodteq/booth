@@ -212,7 +212,8 @@ const LIVE = new URLSearchParams(location.search).has('iframes');
 for (const el of document.querySelectorAll('.screen')) {
   const w = parseInt(el.style.width), h = parseInt(el.style.height);
   const m = document.createElement(LIVE ? 'iframe' : 'img');
-  m.src = LIVE ? el.dataset.src : el.dataset.png; m.style.width = w + 'px'; m.style.height = h + 'px'; if (LIVE) m.setAttribute('tabindex', '-1');
+  m.src = LIVE ? el.dataset.src : el.dataset.png; m.style.width = w + 'px'; m.style.height = h + 'px'; m.alt = ''; m.setAttribute('aria-hidden', 'true'); if (LIVE) m.setAttribute('tabindex', '-1');
+  el.inert = true;
   el.append(m);
 }
 
