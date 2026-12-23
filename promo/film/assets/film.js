@@ -45,9 +45,9 @@ $('#ch5').innerHTML = STY.map(([b, s], i) => `<div class="chip" id="c5${i}"><b>$
 $('#aA').style.backgroundImage = `url("${art(S.neon[0])}")`; $('#nA').textContent = S.neon[1]; $('#rA').textContent = S.neon[2];
 $('#aB').style.backgroundImage = `url("${art(S.sat[0])}")`; $('#nB').textContent = S.sat[1]; $('#rB').textContent = S.sat[2];
 /* reactions and phone lights on the TV: fixed paths, no randomness */
-const EMO = ['🔥', '💖', '🙌', '🕺', '😂', '👏'];
+/* the six reaction pads, cut from the real phone capture, so no emoji font is needed */
 let fx = '';
-for (let i = 0; i < 18; i++) { const x = pick(140 + ((i * 397) % 1320), 60 + ((i * 397) % 900)), d = (i * 0.21) % 1.9; fx += `<span class="reac" id="fx${i}" data-d="${d.toFixed(2)}" style="left:${x}px;top:1100px">${EMO[i % 6]}</span>`; }
+for (let i = 0; i < 18; i++) { const x = pick(140 + ((i * 397) % 1500), 60 + ((i * 397) % 860)), d = (i * 0.21) % 1.9, w = 96 + (i % 3) * 22; fx += `<img class="reac" id="fx${i}" data-d="${d.toFixed(2)}" src="assets/pads/pad${(i * 5) % 6}.png" style="left:${x}px;top:${FH + 40}px;width:${w}px">`; }
 $('#fx7').innerHTML = fx;
 
 /* 3D beams between two points */
