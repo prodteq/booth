@@ -62,6 +62,8 @@ else { beam($('#bm1'), [430, 100, 330], [330, 120, 0]); beam($('#bm2'), [-300, -
 /* ---------- the timeline: 120 BPM, a beat is 0.5 s, a bar is 2 s ---------- */
 const BEAT = 0.5, bar = n => n * 4 * BEAT;
 const tl = gsap.timeline({paused: true});
+/* the 9:16 cut scales three panels up; GSAP owns their transform so their x and y moves still play */
+if (V) { gsap.set("#p4", {scale: 1.92}); gsap.set("#mix5", {scale: 1.24}); gsap.set("#p6", {scale: 2.1}); }
 const words = (sel, at, gap = 0.067) => tl.fromTo(`${sel} .w`, {opacity: 0, filter: 'blur(10px)'}, {opacity: 1, filter: 'blur(0px)', duration: 0.18, stagger: gap, ease: 'power2.out'}, at);
 const out = (sel, at) => tl.to(sel, {opacity: 0, filter: 'blur(8px)', duration: 0.2, ease: 'power2.in'}, at);
 
