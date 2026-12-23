@@ -201,6 +201,10 @@ body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 /* an ad is always in view, and its own buttons work */
 .deck.ad{z-index:3;opacity:1!important}
 .deck.ad .vid::after{display:none}
+/* the next song's ad, while the live song carries on: in the corner, never under YouTube's 200 px of height */
+.host .deck.ad:not(.live){place-self:start end;width:max(356px,34%);max-width:100%;padding:var(--s3)}
+.host .deck.ad:not(.live) .vid{box-shadow:0 0 0 2px #fff}
+body.stage .deck.ad:not(.live){inset:clamp(16px,3vw,32px) auto auto clamp(16px,3vw,32px);width:max(356px,26vw);aspect-ratio:16/9}
 .vcover{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#232326,#0b0b0c 70%)}
 .vcover svg{width:min(44%,184px);height:auto;aspect-ratio:1;filter:drop-shadow(0 14px 22px #000a)}
 .deck.empty .vcover{display:flex}
@@ -540,6 +544,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
   .to .mixer .sw{grid-area:auto;grid-column:1;grid-row:1}
   .to .mixer .styles{grid-area:auto;grid-column:1;grid-row:2/span 2}
   .to .mixer .len{grid-area:auto;grid-column:1;grid-row:4}
+  .to .mixer .swdj{grid-row:5}
   .to .mixer .mixbtn{grid-area:auto;grid-column:2;grid-row:1;min-height:96px}
   .to .mixer .nextrow{grid-area:auto;grid-column:2;grid-row:2;min-height:0}
   .to .mixer .xf{grid-area:auto;grid-column:2;grid-row:3}
@@ -625,8 +630,8 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
   </article>
 
   <section class="mixer" aria-label="Mixer">
-    <label class="sw"><input type="checkbox" id="dj"><span class="knob"></span><span><b>Auto-DJ</b><small>Plays songs that fit together. Votes come first</small></span></label>
     <label class="sw"><input type="checkbox" id="auto"><span class="knob"></span><span><b>Auto-mix</b><small id="autoSub">Blends each song into the next</small></span></label>
+    <label class="sw swdj"><input type="checkbox" id="dj"><span class="knob"></span><span><b>Auto-DJ</b><small>Plays songs that fit together. Votes come first</small></span></label>
     <div class="styles" id="styles" role="group" aria-label="Transition style"></div>
     <label class="len" id="lenWrap"><span id="lenLabel">Fade length</span><input type="range" id="len" min="2" max="20" step="1"><output id="lenV">8s</output></label>
     <button class="mixbtn" id="mix" type="button"><span id="mixLabel">Start</span><small id="mixSub">space bar</small></button>
@@ -741,7 +746,9 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
         <li><b>Talk over the music.</b> Hold <kbd>T</kbd> on a keyboard, or hold “Hold to talk” in Take over, to dip the volume for a toast.</li>
         <li><b>To show the video,</b> Full screen fills this display with it, with the song name large, and crossfades with the audio. On a keyboard, press <kbd>F</kbd>.</li>
         <li><b>On a second screen,</b> TV opens a second window for the room. Crowd shows the song, what is next, the guest code and everyone’s reactions. Cinema fills the wall with the record and moves it to the sound. Guests can turn their phones into lights for it, and charge the drop with you. The controls stay here.</li>
-        <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser.</li>
+        <li><b>Match beats</b> lets Booth hear this tab. It learns each song’s beat the first time it plays. From then on, songs of a similar speed come in on the beat. Chrome and Edge only.</li>
+        <li><b>Auto-DJ</b> picks the best fit among the next few songs, by speed and key. Votes come first, a song you move yourself stays put, and nobody waits for more than two others. The speed and key come from MusicBrainz and AcousticBrainz, not from YouTube.</li>
+        <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser. Without it, the next song’s ad plays early, in the corner, while the live song carries on.</li>
       </ul>
     </section>
     <section id="advanced">
@@ -928,7 +935,8 @@ const T = {
     desktop: 'Copy a link in YouTube Music, Spotify or Apple Music, then paste here with <kbd>Ctrl+V</kbd>.',
     touch: 'Copy a link in YouTube Music, Spotify or Apple Music, then tap the field above and paste.'
   },
-  ad: {host: '<b>YouTube is playing an ad.</b> The song follows by itself. If you have YouTube Premium, sign in to YouTube in this browser, and ads usually stop.', room: 'A YouTube ad, then the song'},
+  ad: {host: '<b>YouTube is playing an ad.</b> The song follows by itself. If you have YouTube Premium, <a href="https://www.youtube.com/" target="_blank" rel="noopener">sign in to YouTube</a> in this browser, and ads usually stop.',
+    next: '<b>The next song’s ad is playing now, without sound.</b> This song carries on. If you have YouTube Premium, <a href="https://www.youtube.com/" target="_blank" rel="noopener">sign in to YouTube</a> in this browser, and ads usually stop.', room: 'A YouTube ad, then the song'},
   mixSub: {ad: 'after a YouTube ad', key: 'space bar', auto: time => `next song now, or in ${time}`, blank: 'add a song first'},
   removed: song => `Removed “${song}”.`,
   cleared: count => `Cleared ${count} song${count === 1 ? '' : 's'}.`,
@@ -1477,7 +1485,7 @@ function mixPoint(d) {
   return {dur, at: out || endless(d) ? out || Infinity : Math.max(4, dur - lenOf(st) - (st.kind === 'seq' ? .5 : 1)), st};
 }
 /* the party never goes silent: a song that stops by itself starts again where it was, and if it can't, the next one plays */
-let misses = 0, holdTill = 0, quietAt = 0, awakeAt = Date.now(), adNote = false;
+let misses = 0, holdTill = 0, quietAt = 0, awakeAt = Date.now(), adNote = '';
 function revive(d) {
   if (d.rev !== null && d.seen - d.rev < 10) return false; // it already came back once and got no further
   anew(d); d.rev = d.seen; d.loaded = d.t.id; quietAt = performance.now(); refreshVol(d);
@@ -1490,8 +1498,8 @@ function watch(now) {
     if (at !== d.clock) { d.run = d.clock >= 0 && at > d.clock && at - d.clock < 3 ? d.run + 1 : 0; d.clock = at; if (d.run > 1) d.ad = now; }
     if (adOn(d) !== !!d.wasAd) { d.wasAd = adOn(d); renderDecks(); }
   }
-  const d = live && D[live], ad = !!live && (adOn(D.A) || adOn(D.B));
-  if (ad !== adNote) { adNote = ad; setNote('ad', ad ? T.ad.host : null, 'info'); }
+  const d = live && D[live], ad = !live ? '' : adOn(d) ? 'host' : adOn(D[other(live)]) ? 'next' : '';
+  if (ad !== adNote) { adNote = ad; setNote('ad', T.ad[ad], 'info'); }
   if (!d || !d.t || mixing || dragging || scrub || peek) { quietAt = now; return; }
   if (d.st === 1) { d.seen = safe(() => d.p.getCurrentTime()) || d.seen; misses = 0; if (d.t.err === 'start') delete d.t.err; if (NOTES.has('dead')) setNote('dead', null); }
   const n = nextUp(), blocked = d.t.err && d.t.err !== 'start';
@@ -2403,7 +2411,7 @@ async function openParty() {
   const kp = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
   Object.assign(party, {room: b32(await sha(pub)).slice(0, 24), jwk: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64(pub), seq: 0, last: '', at: Math.floor(Date.now() / 1000), paused: false, x: [], crates: [], olds: [], folk: [], out: []});
-  saveParty(); await connectParty(); renderInvite();
+  saveParty(); await connectParty(); renderInvite(); stock();
 }
 async function connectParty() {
   if (!party.room || !CRYPTO) return;
@@ -4265,7 +4273,7 @@ if (IOS && !store.get('iosSeen', false)) setNote('ios', `<span>${T.iosNote}</spa
 $('#notes').addEventListener('click', e => { const b = e.target.closest('button[data-x]'); if (!b) return; store.set(b.dataset.x + 'Seen', true); setNote(b.dataset.x, null); });
 renderStyles(); renderFill(); renderGoogle(); renderLibrary(); updateHint(); applyView(S.set.view); render(); booted = true;
 if (window.YT && YT.Player) initPlayers();
-renderInvite(); connectParty();
+renderInvite(); connectParty(); stock();
 }
 /* a link to another party in the same tab changes only the hash */
 window.addEventListener('hashchange', () => { const h = new URLSearchParams(location.hash.slice(1)); if (['p', 'r'].some(k => h.get(k) !== HASH.get(k))) location.reload(); });
