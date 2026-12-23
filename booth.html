@@ -202,8 +202,7 @@ body.stage .paused{position:fixed;inset:0;z-index:55;border-radius:0}
 .deck.ad{z-index:3;opacity:1!important}
 .deck.ad .vid::after{display:none}
 /* the next song's ad, while the live song carries on: in the corner, never under YouTube's 200 px of height */
-.host .deck.ad:not(.live){place-self:start end;width:max(356px,34%);max-width:100%;padding:var(--s3)}
-.host .deck.ad:not(.live) .vid{box-shadow:0 0 0 2px #fff}
+@media (min-width:641px){.host .deck.ad:not(.live){place-self:start end;width:calc(max(356px,34%) + 2*var(--s3));max-width:100%;padding:var(--s3)}.host .deck.ad:not(.live) .vid{box-shadow:0 0 0 2px #fff}}
 body.stage .deck.ad:not(.live){inset:clamp(16px,3vw,32px) auto auto clamp(16px,3vw,32px);width:max(356px,26vw);aspect-ratio:16/9}
 .vcover{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 45%,#232326,#0b0b0c 70%)}
 .vcover svg{width:min(44%,184px);height:auto;aspect-ratio:1;filter:drop-shadow(0 14px 22px #000a)}
@@ -544,7 +543,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
   .to .mixer .sw{grid-area:auto;grid-column:1;grid-row:1}
   .to .mixer .styles{grid-area:auto;grid-column:1;grid-row:2/span 2}
   .to .mixer .len{grid-area:auto;grid-column:1;grid-row:4}
-  .to .mixer .swdj{grid-row:5}
+  .to .mixer .swdj{align-self:end}
   .to .mixer .mixbtn{grid-area:auto;grid-column:2;grid-row:1;min-height:96px}
   .to .mixer .nextrow{grid-area:auto;grid-column:2;grid-row:2;min-height:0}
   .to .mixer .xf{grid-area:auto;grid-column:2;grid-row:3}
@@ -635,7 +634,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
     <div class="styles" id="styles" role="group" aria-label="Transition style"></div>
     <label class="len" id="lenWrap"><span id="lenLabel">Fade length</span><input type="range" id="len" min="2" max="20" step="1"><output id="lenV">8s</output></label>
     <button class="mixbtn" id="mix" type="button"><span id="mixLabel">Start</span><small id="mixSub">space bar</small></button>
-    <div class="nextrow"><div class="status" id="status" aria-live="polite">Loading the YouTube player…</div><button class="btn sm" id="beat" type="button" aria-pressed="false" hidden title="Booth listens to this tab and lines up the next song’s drums with this one’s. The sound stays in this browser">Match beats</button><button class="btn sm" id="skipNext" type="button" hidden>Skip this one</button></div>
+    <div class="nextrow"><div class="status" id="status" aria-live="polite">Loading the YouTube player…</div><button class="btn sm" id="beat" type="button" aria-pressed="false" hidden>Match beats</button><button class="btn sm" id="skipNext" type="button" hidden>Skip this one</button></div>
     <div class="xf"><b class="xa">A</b><input type="range" id="fader" min="0" max="1000" value="0" aria-label="Crossfader, deck A to deck B"><b class="xb">B</b></div>
     <div class="mrow"><label class="vol"><span>Volume</span><input type="range" id="master" min="0" max="100"></label><button class="btn talk" id="talk" type="button" title="Hold T to dip the music and talk">Hold to talk</button></div>
   </section>
@@ -747,6 +746,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
         <li><b>To show the video,</b> Full screen fills this display with it, with the song name large, and crossfades with the audio. On a keyboard, press <kbd>F</kbd>.</li>
         <li><b>On a second screen,</b> TV opens a second window for the room. Crowd shows the song, what is next, the guest code and everyone’s reactions. Cinema fills the wall with the record and moves it to the sound. Guests can turn their phones into lights for it, and charge the drop with you. The controls stay here.</li>
         <li><b>Match beats</b> lets Booth hear this tab. It learns each song’s beat the first time it plays. From then on, songs of a similar speed come in on the beat. Chrome and Edge only.</li>
+        <li><b>Sound check,</b> before you press Start, plays half a minute of every new song in the queue, so that even the first mixes land on the beat. You can turn the computer’s sound down meanwhile.</li>
         <li><b>Auto-DJ</b> picks the best fit among the next few songs, by speed and key. Votes come first, a song you move yourself stays put, and nobody waits for more than two others. The speed and key come from MusicBrainz and AcousticBrainz, not from YouTube.</li>
         <li><b>No ads mid-mix:</b> if you pay for YouTube Premium, sign in to YouTube in this browser. Without it, the next song’s ad plays early, in the corner, while the live song carries on.</li>
       </ul>
@@ -950,6 +950,8 @@ const T = {
   redo: ['Redo last mix', 'Plays the last mix again from 15 seconds before it. The queue does not change.'],
   cueResetDone: song => `“${song}” plays from the top again.`,
   onBeat: '. The beats match.',
+  beat: ['Booth listens to this tab and lines up the next song’s drums with this one’s. The sound stays in this browser', 'Booth plays half a minute of each new song and learns its beat. The sound stays in this browser'],
+  check: (song, n) => `Listening to “${song}”${n ? `, ${n} more to go` : ''}. You can turn the computer’s sound down: Booth still hears it.`,
   rowUp: 'Move up', rowNext: 'Play next', rowRemove: 'Remove',
   markStart: 'This song starts here', markOut: 'Mix-out begins here', markAuto: 'Auto-mix begins here',
   coverNext: 'Up next', coverFirst: 'Ready',
@@ -1205,7 +1207,7 @@ function fill() {
 }
 function syncStandby() {
   fill();
-  if (mixing || dragging) return;
+  if (mixing || dragging || check) return;
   const k = standbyKey(), d = D[k];
   if (pin && d.t === pin.tt) { renderDecks(); return; }
   if (live && d.t && (d.st === 1 || d.st === 3)) return; // held mid-fader
@@ -1261,7 +1263,8 @@ async function lookUp() {
   looking = true;
   const nm = names(t), q = s => s.replace(/\s*[([].*$/, '').replace(/["\\]/g, ' ').trim(), by = q(nm.artist.split(/,|&|\bx\b|\bfeat/i)[0]), secs = (t.dur || '').split(':').reduce((s, x) => s * 60 + +x, 0);
   const m = await ask('https://musicbrainz.org/ws/2/recording?fmt=json&limit=50&query=' + encodeURIComponent(`recording:"${q(nm.song)}"` + (by ? ` AND artist:"${by}"` : '')));
-  let ids = ((m && m.recordings) || []).filter(r => r.score > 70); if (secs) ids = ids.sort((a, b) => Math.abs((a.length || 0) / 1000 - secs) - Math.abs((b.length || 0) / 1000 - secs));
+  let ids = ((m && m.recordings) || []).filter(r => r.score > 70 && !/\b(mix|live)\b/i.test(r.disambiguation)); // a DJ mix plays it at another speed
+  if (secs) ids = ids.sort((a, b) => Math.abs((a.length || 0) / 1000 - secs) - Math.abs((b.length || 0) / 1000 - secs));
   const a = !m ? null : ids.length ? await ask('https://acousticbrainz.org/api/v1/low-level?recording_ids=' + ids.slice(0, 25).map(r => r.id).join(';') + '&features=rhythm.bpm;tonal.key_key;tonal.key_scale') : {};
   if (!a) { missed.set(t.id, Date.now() + 60000); setTimeout(lookUp, 61000); } // no answer: the others first, then again
   else {
@@ -1310,7 +1313,7 @@ function onsets(c, from, to) {
 }
 const beatIn = (c, from, to) => pulse(onsets(c, from, to), from, to);
 function heard(e) { // e: {t, v}, sound from the ear with the ear's time
-  const d = live && D[live], alone = d && d.t && d.st === 1 && d.gain === 1 && !mixing && !peek && !dragging && !scrub && duck < .001 && !adOn(d);
+  const d = heardDeck(), alone = d && d.t && d.st === 1 && d.gain === 1 && !mixing && !peek && !dragging && !scrub && duck < .001 && !adOn(d);
   if (!alone || ear.off.length < 12) return;
   const dur = safe(() => d.p.getDuration()) || 0; if (!(dur > 40 && dur < 1200)) return;
   if (!curve || curve.id !== d.t.id) curve = {id: d.t.id, n: Math.ceil(dur * 100) + 100, e: [0, 1, 2].map(() => new Float32Array(Math.ceil(dur * 100) + 100).fill(-1)), at: null, tries: 0};
@@ -1318,11 +1321,25 @@ function heard(e) { // e: {t, v}, sound from the ear with the ear's time
   for (let j = 0; j < e.v.length / 3; j++) if (i0 + j >= 0 && i0 + j < c.n) for (let k = 0; k < 3; k++) c.e[k][i0 + j] = e.v[j * 3 + k];
   if (c.at === null) c.at = i0 / 100;
   /* the start of the song, for the next time it comes in. Some songs find their beat late */
-  const from = c.at + c.tries * 30; if (c.at < 40 && c.tries < 2 && i0 / 100 > from + 45) { c.tries++; const r = beatIn(c, from, from + 45); if (r) { c.tries = 9; learn(c.id, {i: r}); } }
+  const from = c.at + c.tries * 26; if (c.at < 40 && c.tries < 3 && i0 / 100 > from + 26) { c.tries++; const r = beatIn(c, from, from + 26); if (r) { c.tries = 9; learn(c.id, {i: r}); } }
 }
+/* Sound check, before the party: Booth hears half a minute of every new song in the queue, so that even the first mixes land on the beat */
+let check = null;
+async function soundCheck() {
+  if (check) { check.off = true; return; }
+  hearing = true; if (!ear) await listen(); if (!ear || !ear.off || live) return;
+  const me = check = {left: 0, t: null}, d = D.A, open = () => S.queue.filter(t => !t.err && !profOf(t).i && !me.did.has(t.id)); me.did = new Set();
+  for (let t; !me.off && !live && (t = open()[0]);) {
+    me.did.add(t.id); me.left = open().length; me.t = t; cueDeck('A', t); d.pos = Math.max(d.pos, 15); d.gain = 1; startDeck('A'); applyVol(); render();
+    for (let end = performance.now() + 95000; !me.off && !live && d.t === t && !profOf(t).i && !(curve && curve.id === t.id && curve.tries > 2) && performance.now() < end && d.st !== 0;) { if (adOn(d)) end = performance.now() + 95000; await wait(200); }
+  }
+  const n = [...me.did].filter(id => profOf({id}).i).length; check = null; if (!live) { d.gain = 0; stopDeck('A'); d.t = null; syncStandby(); }
+  render(); if (me.did.size) toast(`Sound check: Booth found the beat of ${n} of ${me.did.size} song${me.did.size === 1 ? '' : 's'}.`);
+}
+const heardDeck = () => check ? D.A : live && D[live];
 /* the ear's clock against the song's, 20 times a second. A jump means a seek or a stall: start over */
 function earTick() {
-  if (!ear || !ear.off) return; const d = live && D[live]; if (!d || d.st !== 1 || mixing) { ear.off = []; return; }
+  if (!ear || !ear.off) return; const d = heardDeck(); if (!d || d.st !== 1 || mixing) { ear.off = []; return; }
   const x = safe(() => d.p.getCurrentTime()) - ear.ctx.currentTime; if (!Number.isFinite(x)) return;
   if (ear.off.length && Math.abs(x - ear.off[ear.off.length - 1]) > .04) ear.off = []; ear.off.push(x); if (ear.off.length > 24) ear.off.shift();
 }
@@ -1399,6 +1416,7 @@ function arrange() {
   q.splice(q.indexOf(best), 1); q.splice(i, 0, best); save(); renderQueue(); syncStandby(); return true;
 }
 function startFirst() {
+  if (check) { check.off = true; check = null; D.A.t = null; }
   const k = 'A', d = D[k];
   const t = d.t && !d.t.err ? d.t : nextUp();
   if (!t) { toast('Add a song first. Paste a link anywhere on the page.'); return; }
@@ -3292,7 +3310,7 @@ function renderDecks() {
 function renderQueue() {
   publishSoon();
   const q = S.queue, ok = q.filter(t => !t.err).length;
-  $('#qcount').textContent = q.length ? ok : '';
+  $('#qcount').textContent = q.length ? ok : ''; if (!VIEWER) renderBeat();
   $('#tabQ').title = q.length ? `${ok} song${ok === 1 ? '' : 's'} up` : '';
   const list = $('#qlist');
   if (!q.length && live) {
@@ -3330,6 +3348,7 @@ function renderStyles() {
 }
 function statusText() {
   if (!ytOk) return 'Loading the YouTube player…';
+  if (check && check.t) return T.check(short(check.t), check.left);
   if (!live) return nextUp() ? 'Ready. Press Start to drop the first song.' : 'Paste a link to queue your first song.';
   if (mixing) { const n = short(mixing.t); if (mixing.phase === 'sync' && mixing.beat) return `Lining up the beat with “${n}”…`; if (mixing.phase === 'run' && mixing.beat) return `“${n}” comes in on the beat…`; return mixing.phase === 'wait' ? `Cueing “${n}”…` : mixing.phase === 'land' ? `Dropping “${n}”…` : `${mixing.st.name} into “${n}”…`; }
   const d = D[live], n = comingUp();
@@ -3442,7 +3461,10 @@ async function listen() {
   } catch {}
 }
 /* Match beats: on while Booth hears this tab. Songs it has heard before stay matched without it */
-function renderBeat() { const b = $('#beat'); b.hidden = !TABSOUND || !live; b.setAttribute('aria-pressed', hearing && !!ear); txt(b, hearing && ear ? 'Beats on' : 'Match beats'); }
+function renderBeat() {
+  const b = $('#beat'), fresh = !live && S.queue.some(t => !t.err && !profOf(t).i), on = live ? hearing && !!ear : !!check;
+  b.hidden = !TABSOUND || !(live || fresh || check); b.setAttribute('aria-pressed', on); b.title = T.beat[live ? 0 : 1]; txt(b, live ? on ? 'Beats on' : 'Match beats' : check ? 'Stop the check' : 'Sound check');
+}
 function postStage() {
   if (!stageCh || STAGEPOP) return;
   const now = Date.now();
@@ -3581,7 +3603,7 @@ $('#stagePopBtn').hidden = TOUCH || !stageCh;
 $('#stagePopBtn').addEventListener('click', openStage);
 $('#tvSeg').addEventListener('click', e => { const b = e.target.closest('button[data-tv]'); if (!b) return; S.set.tv = b.dataset.tv; save(); stagePostAt = 0; postStage(); if (S.set.tv === 'cinema') listen(); else if (ear && ear.mic) deafen(); });
 $('#tvEar').addEventListener('click', listen);
-$('#beat').addEventListener('click', () => { if (hearing) { if (cineOn()) { hearing = false; renderBeat(); } else deafen(); return; } hearing = true; if (ear) renderBeat(); else listen(); });
+$('#beat').addEventListener('click', () => { if (!live) { soundCheck(); return; } if (hearing) { if (cineOn()) { hearing = false; renderBeat(); } else deafen(); return; } hearing = true; if (ear) renderBeat(); else listen(); });
 $('#tvCut').addEventListener('click', () => toTv({cut: 1}));
 let dropOff = () => {};
 {
