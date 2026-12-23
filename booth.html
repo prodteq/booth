@@ -1260,7 +1260,7 @@ async function lookUp() {
     const f = (x, g, n) => x && (x[g + '.' + n] ?? (x[g] && x[g][n])), got = ids.map(r => a[r.id] && a[r.id][0]).filter(x => f(x, 'rhythm', 'bpm') > 0).slice(0, 5), o = {at: Date.now()};
     if (got.length) {
       o.b = got.map(x => f(x, 'rhythm', 'bpm')).sort((x, y) => x - y)[got.length >> 1];
-      const k = got.map(x => [SEMI[f(x, 'tonal', 'key_key')], f(x, 'tonal', 'key_scale') === 'minor' ? 1 : 0].join()).sort((x, y, l) => 0), n = {}; for (const x of k) n[x] = (n[x] || 0) + 1;
+      const k = got.map(x => [SEMI[f(x, 'tonal', 'key_key')], f(x, 'tonal', 'key_scale') === 'minor' ? 1 : 0].join()), n = {}; for (const x of k) n[x] = (n[x] || 0) + 1;
       const [c, minor] = k.sort((x, y) => n[y] - n[x])[0].split(',').map(Number); if (c >= 0) o.k = [(minor ? c + 3 : c) * 7 % 12, minor]; // its place on the circle of fifths
     }
     learn(t.id, o);
@@ -1366,6 +1366,7 @@ let early = null;
 function getReady(left) {
   const k = standbyKey(), d = D[k], t = d.t, now = performance.now();
   if (!(left < 45) || left < 3 || IOS || pin || peek || !t || t.err || !d.ready) return;
+  if (nextUp() !== t && !isPlaying(d)) { syncStandby(); return; } // the host changed the order meanwhile
   if (!early || early.u !== t.u) {
     if (arrange()) return; // a better fit goes first: its deck is cued now
     early = {u: t.u, at: now}; tune(D[live]); if (!isPlaying(d) && !adOn(d)) { d.gain = 0; startDeck(k); } return;
@@ -1730,7 +1731,7 @@ async function api(path, params = {}, body = null) {
 /* Booth's own search server (search/) holds one YouTube key for everybody. While this is empty, search needs a key or a sign-in */
 const FINDER = 'https://booth-search.prodteq.workers.dev';
 const canSearch = () => hasYtApi() || !!FINDER;
-const FOUND = {some: 'New searches are used up for today. These are songs Booth already knows.', none: 'New searches are used up for today. Paste a YouTube link instead.', down: 'Song search isn’t answering right now. Try again, or paste a link.'};
+const FOUND = {many: 'You have searched a lot tonight. Songs this party already knows still come up.', some: 'New searches are used up for today. These are songs Booth already knows.', none: 'New searches are used up for today. Paste a YouTube link instead.', down: 'Song search isn’t answering right now. Try again, or paste a link.'};
 async function finder(q, now) {
   const r = await fetchT(new URL('/songs?q=' + encodeURIComponent(q) + (now ? '&now=1' : ''), FINDER), now ? 3000 : 12000);
   const j = r.ok ? await r.json() : {why: 'down'};
@@ -1741,8 +1742,9 @@ let hits = null;
 const popular = () => hits || (hits = (FINDER ? finder('') : Promise.resolve({songs: []})).then(r => r.songs.slice(0, 8), () => []).then(l => { if (!l.length) hits = null; return l; }));
 /* while someone types: songs Booth already knows, then YouTube's suggestions, in one go so that nothing moves under a finger */
 async function offer(v) {
-  const known = FINDER ? Promise.race([finder(v, true).then(r => r.songs.slice(0, 4), () => []), new Promise(res => setTimeout(res, 700, []))]) : [];
-  const [songs, says] = await Promise.all([known, ytSuggest(v)]);
+  const served = FINDER ? Promise.race([finder(v, true).then(r => r.songs, () => []), wait(700).then(() => [])]) : [];
+  const [ours, theirs, says] = await Promise.all([GUEST ? gAsk(v).then(r => r ? r.songs : []) : recall(v, 4), served, ytSuggest(v)]);
+  const songs = [...ours, ...theirs.filter(s => !ours.some(o => o.id === s.id))].slice(0, 4);
   return [...songs, ...says.slice(0, songs.length ? 4 : 6)];
 }
 const songRow = (r, i, acts, pick) => { const nm = names(r); return `<li class="row"${pick ? ` role="option" aria-selected="false" ${pick}="${i}"` : ''}><img class="th" src="${thumb(r.id)}" alt="" loading="lazy"><div class="meta"><b>${esc(nm.song)}</b><span>${esc([nm.artist, r.dur].filter(Boolean).join(' · '))}</span></div><div class="acts">${acts}</div></li>`; };
@@ -1821,11 +1823,39 @@ function renderGoogle() {
 }
 if (!VIEWER && S.set.clientId) ensureGsi();
 
+/* ---------- one search for the whole party ----------
+   A phone with a direct line asks the host first. Songs the party already knows cost nothing, and one new search serves everybody */
+const known = new Map(), asked = new Map(), askers = new Map(), stocked = new Set();
+const flat = s => String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const know = l => { for (const s of l) if (s && s.title && VALID.test(s.id || '')) { known.delete(s.id); known.set(s.id, {id: s.id, title: s.title, author: s.author || '', dur: s.dur || '', secs: s.secs || 0, w: ' ' + flat(s.title + ' ' + s.author)}); if (known.size > 4000) known.delete(known.keys().next().value); } return l; };
+const recall = (q, n) => { know(S.history); know(S.queue); const w = flat(q).split(' ').filter(Boolean); return w.length ? [...known.values()].reverse().filter(s => !bad.has(s.id) && w.every(x => s.w.includes(' ' + x))).slice(0, n) : []; };
+async function newSearch(q) {
+  if (guestSearch()) try { lookupSpend(); return {songs: know(await keySearch(q, 8)), why: ''}; } catch {}
+  if (!FINDER) return {songs: [], why: 'none'};
+  const r = await finder(q).catch(() => ({songs: [], why: 'down'})); know(r.songs); return r;
+}
+async function answer(p, me, x) {
+  const q = plain(x.q, 80), key = flat(q); if (!RID.test(x.r || '') || key.length < 2) return;
+  const mine = recall(q, 4), say = (l, why) => { if (P === p) direct(JSON.stringify({v: 1, fr: x.r, y: why || '', s: l.slice(0, 8).map(s => [s.id, plain(s.title, 90), plain(s.author, 50), s.secs || 0])}), [me]); };
+  if (x.all !== 1) return say(mine);
+  if (!asked.has(key)) {
+    const n = askers.get(me.key) || 0; if (n >= 12) return say(mine, 'many');
+    askers.set(me.key, n + 1); asked.set(key, newSearch(q)); if (asked.size > 500) asked.delete(asked.keys().next().value);
+  }
+  const r = await asked.get(key); if (r.why) asked.delete(key); // worth another try later
+  say([...mine, ...r.songs.filter(s => !mine.some(m => m.id === s.id))], r.why);
+}
+/* the host's playlists answer guests too: one or two of the day's 10,000 YouTube units for each 50 songs */
+async function stock() {
+  if (!party.room || !hasYtApi()) return;
+  if (ytTokenOk() && !myPlaylistsLoaded) return loadMyPlaylists(); // it comes back here
+  for (const id of [...S.playlists.map(l => l.id), ...myPlaylists.map(l => l.id)].slice(0, 12)) if (!stocked.has(id)) { stocked.add(id); know(await fetchPlaylistTracks(id, true).catch(() => [])); }
+}
 async function ytSearch(q, n) {
-  if (hasYtApi() || !FINDER) try { return await keySearch(q, n); } catch (e) { if (!FINDER) throw e; }
+  if (hasYtApi() || !FINDER) try { return know(await keySearch(q, n)); } catch (e) { if (!FINDER) throw e; }
   const r = await finder(q).catch(() => ({songs: [], why: 'down'}));
   if (r.why && !r.songs.length) throw Object.assign(new Error(FOUND[r.why]), {reason: 'booth'});
-  return Object.assign(r.songs.slice(0, n), {note: FOUND[r.why]});
+  return Object.assign(know(r.songs).slice(0, n), {note: FOUND[r.why]});
 }
 async function keySearch(q, n) {
   const j = await api('search', {part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: n, q});
@@ -2045,8 +2075,9 @@ async function loadMyPlaylists(force) {
     myPlaylistsLoaded = true;
   } catch (e) { toast(apiErr(e)); }
   finally { myPlaylistsLoading = false; renderLibrary(); }
+  if (myPlaylistsLoaded) stock();
 }
-async function fetchPlaylistTracks(listId) {
+async function fetchPlaylistTracks(listId, quiet) {
   if (listId === '__demo') {
     const items = DEMO.map(id => ({u: uid(), id, title: '', author: '', dur: ''}));
     await fetchMeta(items); return items.filter(t => !t.err);
@@ -2088,6 +2119,7 @@ async function fetchPlaylistTracks(listId) {
       }
     } catch {}
   }
+  if (quiet) return [];
   const ids = await importPlaylist(listId);
   const items = ids.slice(0, 80).map(id => ({u: uid(), id, title: '', author: '', dur: ''}));
   if (items.length) fetchMeta(items);
@@ -2099,7 +2131,7 @@ async function openLibPlaylist(id, title, mine) {
   const cur = libView;
   const items = await fetchPlaylistTracks(id);
   if (libView !== cur) return;
-  cur.loading = false; cur.items = items;
+  cur.loading = false; cur.items = know(items);
   if (!mine && id !== '__demo' && id !== '__likes' && items.length) {
     if (cur.title === 'Imported playlist' && hasYtApi()) {
       try { const pj = await api('playlists', {part: 'snippet', id}); const p0 = pj.items && pj.items[0]; if (p0 && p0.snippet && p0.snippet.title) cur.title = unent(p0.snippet.title); } catch {}
@@ -2552,6 +2584,7 @@ async function acceptPeer(p, g, o, reply) {
       if (!me.dc) return prove(m.data);
       const x = safe(() => JSON.parse(m.data)); if (!x || typeof x !== 'object') return;
       if (x.k === 'hi') { safe(() => dc.send('{"v":1}')); return; } // a phone that woke up checks that the line still works
+      if (x.k === 'find') { answer(p, me, x); return; }
       if (x.k === 'lamp') { me.lamp = x.on === 1; me.hold = false; return; }
       if (x.k === 'hold') { me.hold = me.lamp && x.on === 1; return; }
       if (x.k === 'me') { if ((me.names = (me.names || 0) + 1) < 30) { folk.set(me.key, plain(x.n, 20)); saveParty(); renderInvite(); } return; }
@@ -2674,7 +2707,8 @@ async function fromGuest(p, o, near) {
   if (party.paused) return refuse(r, 'paused');
   if (guestCount(g) >= party.limit) return refuse(r, 'full');
   if (S.queue.filter(q => q.g).length + inflightReq.size >= 40) return refuse(r, 'busy');
-  let vid = ytOkId ? o.i : '', preTitle = '', preAuthor = '', preDur = '';
+  const old = known.get(ytOkId ? o.i : '') || {}; // the host found it, so the title is the host's own
+  let vid = ytOkId ? o.i : '', preTitle = old.title || '', preAuthor = old.author || '', preDur = old.dur || '';
   if (!vid) {
     if (!hasYtApi()) return refuse(r, 'nolookup');
     const qKey = s => 'q:' + s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2902,6 +2936,7 @@ async function gConnect() {
     if (gDc !== dc) { gDc = dc; renderGuest(); }
     const d = safe(() => JSON.parse(text));
     if (d && d.v === 1 && typeof d.mv === 'string' && /^[0-9a-z]{24}$/.test(d.mv)) return moveRoom(d.mv);
+    if (d && typeof d.fr === 'string') return gFound(d);
     if (d && Array.isArray(d.lx)) lampSet(d); else if (d) applyState(d);
   };
   dc.onopen = async () => { if (!meet) return ready(); const fp = prints(pc); if (!fp) return end(); const yes = await signed(gMe, JSON.stringify({v: 1, fp})); safe(() => dc.send(yes)); };
@@ -3021,16 +3056,25 @@ function renderGSuggest(list, head) {
 }
 const gFoot = `<li class="rfoot">${FROM}<button class="btn sm quiet" type="button" data-gclose>Close</button></li>`;
 const gPick = pick => { if (pick.id) { $('#gq').blur(); $('#gq').value = ''; guestAdd('https://youtu.be/' + pick.id, names(pick).song); } else { $('#gq').value = pick; gSearch(pick); } };
-/* the phone asks the search server itself. If that can't answer, the host's own key may, or the way through YouTube Music */
+/* the phone asks the host, or the search server itself. If neither can answer, there is the way through YouTube Music */
+const gAsks = new Map();
+/* ask the host. Without an answer in time it is null, and the phone asks the search server itself */
+const gAsk = (q, all) => new Promise(res => {
+  if (!gNear()) return res(null);
+  const r = rnd(8), done = x => { clearTimeout(t); gAsks.delete(r); res(x); }, t = setTimeout(done, all ? 13000 : 600, null);
+  gAsks.set(r, done); safe(() => gDc.send(JSON.stringify({v: 1, k: 'find', r, q: plain(q, 80), all: all ? 1 : 0})));
+});
+const gFound = d => { const f = gAsks.get(d.fr); if (f) f({songs: (Array.isArray(d.s) ? d.s.slice(0, 8) : []).filter(x => Array.isArray(x) && VALID.test(x[0] || '')).map(x => ({id: x[0], title: plain(x[1], 100), author: plain(x[2], 60), secs: +x[3] || 0, dur: +x[3] ? fmt(x[3]) : ''})), why: Object.hasOwn(FOUND, d.y) ? d.y : ''}); };
 async function gSearch(v) {
-  if (!FINDER || parseLink(v)) { guestAdd(v); return; }
+  if ((!FINDER && !(GS.s && gNear())) || parseLink(v)) { guestAdd(v); return; }
   $('#gq').blur(); gByLink = false; renderGuest(); // the keyboard would cover the songs
   clearTimeout(gSugT); const seq = ++gSugSeq, ul = $('#gResults');
   gMsg(''); gSug = []; ul.hidden = false; ul.innerHTML = '<li class="rnote">Searching YouTube…</li>';
-  const {songs, why} = await finder(v).catch(() => ({songs: [], why: 'down'}));
+  const {songs, why} = await gAsk(v, true) || (FINDER ? await finder(v).catch(() => ({songs: [], why: 'down'})) : {songs: [], why: 'down'});
   if (seq !== gSugSeq) return;
   if (songs.length) renderGSuggest(songs.slice(0, 8), FOUND[why]);
   else if (!why) ul.innerHTML = '<li class="rnote">No playable songs. Try other words.</li>' + gFoot;
+  else if (why === 'many') ul.innerHTML = `<li class="rnote">${esc(FOUND.many)}</li>` + gFoot;
   else guestAdd(v, '', why === 'none' ? 'New searches are used up for today. ' : 'Song search isn’t answering right now. ');
 }
 function renderGuest() {
@@ -3210,7 +3254,7 @@ function renderDecks() {
     el.classList.toggle('playing', d.st === 1 && !!t);
     const sb = k === standbyKey(), nm = t ? names(t) : null;
     el.classList.toggle('ad', !!t && adOn(d));
-    el.classList.toggle('cued', !!t && !adOn(d) && (d.st === -1 || d.st === 5));
+    el.classList.toggle('cued', !!t && !adOn(d) && (d.st === -1 || d.st === 5 || (d.st === 2 && !!early && early.ok && early.u === t.u && live !== k)));
     const th = $('#thumb' + k), tid = t ? t.id : '';
     if (th.dataset.id !== tid) { th.dataset.id = tid; th.style.backgroundImage = tid ? `url(${cover(tid)})` : ''; }
     th.firstElementChild.textContent = live ? T.coverNext : T.coverFirst;
