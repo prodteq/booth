@@ -2,7 +2,11 @@
 
 A calm, single-file host DJ web app for friend gatherings. One screen runs the party automatically, the full two-deck mixer is one click away under **Take over**, and guests add songs from their phones by scanning a QR code.
 
-**Live:** https://prodteq.github.io/booth/
+**Live:** https://vibemydj.com/
+
+## Who's building Booth
+
+Booth is built by [Abhinav Singh](https://www.linkedin.com/in/abhinavsingh91/) and [Siddhartha Chaturvedi](https://github.com/siddharthachaturvedi). It came out of a jam between two friends who love hosting parties and kept running into the same problem: whoever has the aux cord becomes the DJ for the night, and everyone else has to shout requests. Booth lets the host relax and the whole room shape the music.
 
 ## Features
 
@@ -23,9 +27,13 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000/booth.html in Chrome. Opening the file directly from disk won't play YouTube.
 
+Every pull request gets its own Cloudflare preview link (wrangler.json).
+
 ## Search server
 
-`search/` is a small Cloudflare Worker. It holds one YouTube key, so hosts and guests can search by name with nothing to set up. It fits Cloudflare's free plan.
+vibemydj.com already uses a hosted search server (Cloudflare Worker booth-search), so hosts and guests can search by song name with nothing to set up.
+
+For people running their own copy, `search/` is a small Cloudflare Worker. It holds one YouTube key, so hosts and guests can search by name with nothing to set up. It fits Cloudflare's free plan.
 
 1. In [Google Cloud](https://console.cloud.google.com), make a project, enable **YouTube Data API v3** and create an API key. Restrict the key to that API. Do not restrict it to websites: the server uses it.
 2. In `search/wrangler.toml`, set `BOOTH_ORIGINS` to the address of your Booth page.
