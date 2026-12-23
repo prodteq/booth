@@ -1,5 +1,7 @@
 # Booth
 
+[![Watch the Booth film (46 seconds, with sound)](media/booth-film-poster.jpg)](https://vibemydj.com/media/booth-film.mp4)
+
 A calm, single-file host DJ web app for friend gatherings. One screen runs the party automatically, the full two-deck mixer is one click away under **Take over**, and guests add songs from their phones by scanning a QR code.
 
 **Live:** https://vibemydj.com/
