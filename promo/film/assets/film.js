@@ -56,8 +56,8 @@ function beam(el, a, b) {
   const ry = -Math.atan2(dz, dx) * 180 / Math.PI, rz = Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI;
   el.style.width = L + 'px'; el.style.transform = `translate3d(${a[0]}px,${a[1]}px,${a[2]}px) rotateY(${ry}deg) rotateZ(${rz}deg)`;
 }
-if (V) { beam($('#bm1'), [0, 330, 430], [40, 200, 0]); beam($('#bm2'), [0, -300, 0], [0, -560, -700]); }
-else { beam($('#bm1'), [330, 40, 430], [260, 80, 0]); beam($('#bm2'), [-420, -300, 0], [-400, -380, -700]); }
+if (V) { beam($('#bm1'), [0, 330, 330], [40, 200, 0]); beam($('#bm2'), [0, -300, 0], [0, -560, -700]); }
+else { beam($('#bm1'), [430, 100, 330], [330, 120, 0]); beam($('#bm2'), [-300, -380, 0], [-260, -620, -700]); }
 
 /* ---------- the timeline: 120 BPM, a beat is 0.5 s, a bar is 2 s ---------- */
 const BEAT = 0.5, bar = n => n * 4 * BEAT;
@@ -88,9 +88,9 @@ tl.fromTo('#s2 .stage3d', {opacity: 0}, {opacity: 1, duration: .35, ease: 'power
 tl.to('#burst', {opacity: 0, duration: .4}, 4.15);
 tl.to('#w2', {z: -380 + ZV, rotateX: 16, rotateY: pick(-28, -18), rotateZ: 3, duration: 2.6, ease: 'power3.inOut'}, 4.2);
 tl.to('#l-tv', {opacity: 1, duration: .4}, 5.3);
-tl.to('#l-tv', {z: -700, x: pick(-300, 0), y: pick(-330, -700), duration: 2.2, ease: 'expo.out'}, 5.4);
-tl.to('#l-ph', {opacity: 1, duration: .3}, 5.9);
-tl.fromTo('#l-ph', {z: 120, x: pick(160, 0), y: 140}, {z: 430, x: pick(560, 60), y: pick(-40, 560), duration: 2, ease: 'expo.out'}, 5.9);
+tl.to('#l-tv', {z: -700, x: pick(-160, 0), y: pick(-640, -700), duration: 2.2, ease: 'expo.out'}, 5.4);
+tl.set('#l-ph', {opacity: 1}, 5.9);
+tl.fromTo('#l-ph', {z: 330, x: pick(1700, 60), y: pick(100, 1900)}, {z: 330, x: pick(640, 60), y: pick(100, 560), duration: 1.4, ease: 'expo.out'}, 5.9);
 tl.to(['#bm1', '#bm2'], {opacity: 1, duration: .3, stagger: .25}, 7.0);
 tl.fromTo(['#bm1', '#bm2'], {backgroundPosition: '-60% 0'}, {backgroundPosition: '160% 0', duration: 1, ease: 'none', repeat: 2}, 7.0);
 tl.to('#wash1', {opacity: .55, duration: 1.4, ease: 'power2.inOut'}, 4.4);
@@ -101,17 +101,23 @@ out(['#t2a', '#t2b'], 9.6);
 tl.to('#w2', {z: 600, rotateX: 4, rotateY: -6, duration: .6, ease: 'power3.in'}, 9.7);
 tl.to('#s2 .stage3d', {opacity: 0, filter: 'blur(14px)', duration: .3, ease: 'power2.in'}, 10.0);
 
-/* 3 · scan */
-gsap.set('#ph3', {y: 900, rotate: 6});
-tl.fromTo('#tv3wrap', {scale: 1.25, filter: 'blur(12px)', opacity: 0}, {scale: 1, filter: 'blur(0px)', opacity: 1, duration: .5, ease: 'expo.out'}, 10.0);
-tl.to('#tv3wrap', {scale: pick(1.55, 1.7), x: pick(-200, -300), y: pick(-40, 0), duration: 1.4, ease: 'power3.inOut'}, 10.8);
-tl.to('#ph3', {y: 30, rotate: -4, duration: .9, ease: 'expo.out'}, 11.9);
-tl.to('#ph3', {y: 70, rotate: -2, x: 0, duration: 2, ease: 'power1.inOut'}, 12.8);
-words('#t3', 12.2, .25);
-tl.fromTo('#t3s', {opacity: 0}, {opacity: 1, duration: .3}, 13.2);
+/* 3 · scan: the TV shows the code, the phone reads it, the party opens on the phone */
+gsap.set('#ph3', {y: 1000, rotate: 4});
+tl.fromTo('#tv3wrap', {scale: 1.12, filter: 'blur(12px)', opacity: 0}, {scale: 1, filter: 'blur(0px)', opacity: 1, duration: .5, ease: 'expo.out'}, 10.0);
+tl.to('#tv3wrap', {scale: 1.06, duration: 5.5, ease: 'none'}, 10.5);
+tl.to('#ph3', {y: 0, rotate: -3, duration: .9, ease: 'expo.out'}, 10.9);
+tl.fromTo('#scan', {opacity: 0, y: -10}, {opacity: 1, y: 0, duration: .15}, 11.9);
+tl.to('#scan', {y: 150, duration: .7, ease: 'sine.inOut', yoyo: true, repeat: 1}, 11.95);
+tl.to('#scan', {opacity: 0, duration: .15}, 13.3);
+tl.fromTo('#ray', {opacity: 0, scaleX: 0}, {opacity: 1, scaleX: 1, duration: .35, ease: 'power2.out'}, 12.2);
+tl.to('#ray', {opacity: 0, duration: .3}, 13.3);
+tl.to('#ph3cam', {opacity: 0, duration: .35, ease: 'power2.out'}, 13.5);
+tl.fromTo('#ph3', {scale: 1}, {scale: 1.04, duration: .2, yoyo: true, repeat: 1, ease: 'power2.out'}, 13.5);
+words('#t3', 12.0, .25);
+tl.fromTo('#t3s', {opacity: 0}, {opacity: 1, duration: .3}, 13.6);
 tl.to('#wash1', {opacity: .35, duration: 1}, 11);
 out(['#t3', '#t3s'], 15.7);
-tl.to('#ph3', {x: pick(-560, 0), y: pick(40, 1200), rotate: 0, scale: .9, duration: .5, ease: 'power3.in'}, 15.6);
+tl.to('#ph3', {x: pick(-300, 0), y: pick(0, 1200), scale: 1.2, opacity: 0, filter: 'blur(10px)', duration: .4, ease: 'power3.in'}, 15.65);
 tl.to('#tv3wrap', {opacity: 0, filter: 'blur(14px)', duration: .3}, 15.8);
 
 /* 4 · search by name, then the song is in */
@@ -132,7 +138,7 @@ tl.fromTo('#mix5', {opacity: 0, y: 40, filter: 'blur(12px)'}, {opacity: 1, y: 0,
 gsap.set('#c50', {className: 'chip on'});
 for (let i = 0; i < 6; i++) tl.set('#ch5 .chip', {className: 'chip'}, 21.0 + i * BEAT).set(`#c5${i}`, {className: 'chip on'}, 21.0 + i * BEAT);
 tl.set('#ch5 .chip', {className: 'chip'}, 24.0).set('#c50', {className: 'chip on'}, 24.0);
-tl.fromTo('#knob', {left: 36}, {left: 212, duration: 3.6, ease: 'sine.inOut'}, 21.0);
+tl.fromTo('#knob', {x: 0}, {x: 176, duration: 3.6, ease: 'sine.inOut'}, 21.0);
 tl.set('#pA', {textContent: 'Going out'}, 21.0).set('#pB', {textContent: 'Coming in'}, 21.0);
 tl.set('#pA', {textContent: 'Done'}, 24.6).set('#pB', {textContent: 'Live'}, 24.6);
 tl.to('#dA', {boxShadow: 'inset 0 0 0 1px #ffffff17, 0 0 60px #ff5b1f30', duration: .3}, 20.4);
@@ -160,18 +166,22 @@ tl.to('#p6', {opacity: 0, filter: 'blur(12px)', duration: .3, ease: 'power3.in'}
 tl.to('#wash1', {background: 'radial-gradient(#43175c,#43175c00 70%)', opacity: .5, duration: 1, ease: 'sine.inOut'}, 29.5);
 tl.to('#wash2', {background: 'radial-gradient(#ff6a45,#ff6a4500 70%)', opacity: .25, duration: 1, ease: 'sine.inOut'}, 29.5);
 
-/* 7 · the room */
+/* 7 · the room: votes on the TV, then the wall turns to Cinema, with every phone a light */
 tl.fromTo('#tv7', {opacity: 0, scale: 1.08}, {opacity: 1, scale: 1, duration: .5, ease: 'expo.out'}, 30.0);
-tl.to('#tv7', {scale: 1.06, x: pick(-40, -20), duration: 6, ease: 'none'}, 30.4);
-for (let i = 0; i < 18; i++) { const el = document.getElementById('fx' + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: -900 - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 31.0 + d); tl.to(el, {opacity: 0, duration: .5}, 33.1 + d); }
-tl.to('#dim7', {opacity: 1, duration: .6}, 33.2);
-words('#t7', 33.4, .14);
+tl.to('#tv7', {scale: 1.05, duration: 2.4, ease: 'none'}, 30.4);
+tl.to('#flash7', {opacity: .85, duration: .08, ease: 'power2.in'}, 32.42);
+tl.set('#cine7', {opacity: 1}, 32.5);
+tl.set('#tv7', {opacity: 0}, 32.5);
+tl.to('#flash7', {opacity: 0, duration: .35, ease: 'power2.out'}, 32.5);
+tl.fromTo('#cine7', {scale: 1.12}, {scale: 1.02, duration: 3.5, ease: 'power2.out'}, 32.5);
+for (let i = 0; i < 18; i++) { const el = document.getElementById('fx' + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: -900 - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 30.6 + d); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
+words('#t7', 33.2, .14);
 out('#t7', 35.8);
-tl.to('#tv7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in'}, 35.9);
+tl.to('#cine7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in'}, 35.9);
 
 /* 8 · fold back into the key */
 gsap.set('#w8', {z: -380 + ZV, rotateX: 16, rotateY: pick(-24, -15), rotateZ: 3});
-gsap.set('#m-tv', {z: -700, x: pick(-300, 0), y: pick(-330, -700)}); gsap.set('#m-ph', {z: 430, x: pick(560, 60), y: pick(-40, 560)});
+gsap.set('#m-tv', {z: -700, x: pick(-160, 0), y: pick(-640, -700)}); gsap.set('#m-ph', {z: 330, x: pick(640, 60), y: pick(100, 560)});
 tl.fromTo('#s8 .stage3d', {opacity: 0}, {opacity: 1, duration: .4}, 36.0);
 tl.to(['#m-tv', '#m-ph'], {z: 0, x: 0, y: 0, duration: 1.4, ease: 'power3.inOut'}, 36.8);
 tl.to(['#m-tv', '#m-ph'], {opacity: 0, duration: .3}, 38.0);

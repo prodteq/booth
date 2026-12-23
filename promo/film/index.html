@@ -114,15 +114,17 @@ body{overflow:hidden}
 
   <!-- 3 · scan to join: the TV's code, the phone's camera, the party on the phone -->
   <div class="clip" id="s3" data-start="10" data-duration="6.2" data-track-index="3" data-track-kind="graphics" data-layout-allow-overflow>
-    <div id="tv3wrap" style="position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:1660px 600px">
-      <div class="screen" style="left:0;top:0;width:1600px;height:900px;transform:scale(1.2);transform-origin:0 0" data-src="../tv.html?scene=tv&theme=dark" data-png="assets/shots/tv-crowd.png"></div>
+    <div id="tv3wrap" style="position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:820px 420px">
+      <div class="dev-tv" id="tv3" style="position:absolute;left:96px;top:120px"><div class="screen" style="width:1600px;height:900px;transform:scale(.62);transform-origin:0 0;margin:0 -608px -342px 0" data-src="../tv.html?scene=tv&theme=dark" data-png="assets/shots/tv-crowd.png"></div></div>
     </div>
-    <div id="scan" style="position:absolute;left:1338px;top:480px;width:340px;height:4px;border-radius:2px;background:#ffd21c;box-shadow:0 0 24px 6px #ffd21c90;opacity:0"></div>
-    <div id="ph3" class="dev-phone" style="position:absolute;left:1180px;top:110px;width:416px">
+    <div id="scan" style="position:absolute;left:885px;top:430px;width:140px;height:4px;border-radius:2px;background:#ffd21c;box-shadow:0 0 24px 6px #ffd21c90;opacity:0"></div>
+    <div id="ray" style="position:absolute;left:1030px;top:500px;width:250px;height:3px;transform-origin:0 50%;transform:rotate(-8deg);background:linear-gradient(90deg,#ffd21c00,#ffd21c);opacity:0"></div>
+    <div id="ph3" class="dev-phone" style="position:absolute;left:1320px;top:110px;width:416px">
       <i class="island"></i><div class="screen" style="width:390px;height:844px" data-src="../../booth.html?demo=1&scene=queue&theme=dark#p=demo-room-boot-hpar-tyto-nite" data-png="assets/shots/phone-queue.png"></div>
+      <div id="ph3cam" style="position:absolute;inset:13px;border-radius:50px;background:#050506;display:grid;place-items:center"><div style="width:220px;height:220px;border-radius:28px;box-shadow:inset 0 0 0 3px #ffd21c"></div></div>
     </div>
-    <h2 class="title" id="t3" style="left:120px;top:820px;font-size:96px"><span class="w">Scan.</span> <span class="w hl">You’re in.</span></h2>
-    <p class="small" id="t3s" style="left:124px;top:938px">No app. No sign-in.</p>
+    <h2 class="title" id="t3" style="left:120px;top:770px;font-size:96px"><span class="w">Scan.</span> <span class="w hl">You’re in.</span></h2>
+    <p class="small" id="t3s" style="left:124px;top:888px">No app. No sign-in.</p>
   </div>
 
   <!-- 4 · any song, by name: typed on the phone, landed in the host's queue -->
@@ -169,10 +171,13 @@ body{overflow:hidden}
     <div id="tv7" style="position:absolute;left:0;top:0;width:1920px;height:1080px">
       <div class="screen" style="left:0;top:0;width:1600px;height:900px;transform:scale(1.2);transform-origin:0 0" data-src="../tv.html?scene=tv&theme=dark" data-png="assets/shots/tv-crowd.png"></div>
     </div>
-    <div id="votes7" style="position:absolute;left:0;top:0"></div>
+    <div id="cine7" style="position:absolute;left:0;top:0;width:1920px;height:1080px;opacity:0">
+      <div class="screen" style="left:0;top:0;width:1600px;height:900px;transform:scale(1.2);transform-origin:0 0" data-src="../tv.html?scene=cinema&theme=dark" data-png="assets/shots/tv-cinema.png"></div>
+    </div>
+    <div id="flash7" style="position:absolute;inset:0;background:#fff;opacity:0"></div>
     <div id="fx7" style="position:absolute;inset:0;pointer-events:none"></div>
     <div id="dim7" style="position:absolute;inset:0;background:linear-gradient(0deg,#000000d0,#00000000 45%);opacity:0"></div>
-    <h2 class="title" id="t7" style="left:120px;top:880px;font-size:96px"><span class="w">The</span> <span class="w">room</span> <span class="w hl">picks.</span></h2>
+    <h2 class="title" id="t7" style="left:120px;top:110px;font-size:96px"><span class="w">The</span> <span class="w">room</span> <span class="w hl">picks.</span></h2>
   </div>
 
   <!-- 8 · fold back: every screen returns to the one key -->
