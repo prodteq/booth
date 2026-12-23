@@ -157,9 +157,9 @@ body{overflow:hidden}
 
   <!-- 6 · never silent: the queue runs dry, an Auto pick slides in -->
   <div class="clip" id="s6" data-start="26" data-duration="4.4" data-track-index="6" data-track-kind="graphics" data-layout-allow-overflow>
-    <div class="panel big" id="p6" style="left:1040px;top:190px;width:400px;padding:18px;transform:scale(1.85)">
+    <div class="panel big" id="p6" style="left:1040px;top:300px;width:400px;padding:18px;transform:scale(1.85)">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="fpill" style="background:#1c1c1f;border:1px solid #ffffff17;color:#f2f1ee">Queue <b id="q6n" style="margin-left:6px;color:#9d9b96;font-weight:400">2</b></span></div>
-      <ul class="list" id="r6" style="list-style:none;margin:0;padding:0;position:relative;height:170px"></ul>
+      <ul class="list" id="r6" style="list-style:none;margin:0;padding:0;position:relative;height:116px;overflow:hidden"></ul>
     </div>
     <h2 class="title" id="t6" style="left:120px;top:440px;font-size:110px"><span class="w">Never</span><br><span class="w hl">silent.</span></h2>
   </div>
@@ -347,6 +347,7 @@ tl.set('#q6n', {textContent: '1'}, 27.0);
 tl.to('#q6a', {opacity: 0, x: 40, duration: .25, ease: 'power2.in'}, 27.4);
 tl.set('#q6n', {textContent: '0'}, 27.5);
 tl.to('#q6c', {opacity: 1, x: 0, duration: .5, ease: 'expo.out'}, 28.0);
+tl.fromTo('#q6c', {background: '#ffd21c30'}, {background: '#ffd21c00', duration: 1.2, ease: 'power2.out'}, 28.3);
 tl.set('#q6n', {textContent: '1'}, 28.0);
 words('#t6', 28.0, .2);
 out('#t6', 29.8);
