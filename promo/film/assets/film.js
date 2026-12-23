@@ -76,8 +76,8 @@ tl.to('#keylight', {opacity: .55, duration: .5, ease: 'power2.out'}, 3.0);
 tl.to('#keyon', {opacity: 1, duration: .25, ease: 'power2.out'}, 3.0);
 tl.to('#keywrap', {y: 7, scale: .985, duration: .12, ease: 'power2.in'}, 3.38);
 tl.to('#keywrap', {y: 0, scale: 1, duration: .25, ease: 'power3.out'}, 3.5);
-tl.to('#burst', {opacity: 1, duration: .05}, 3.82);
-tl.to('#burst', {scale: 460, duration: .45, ease: 'power3.in'}, 3.75);
+tl.to('#burst', {opacity: 1, duration: .05}, 3.72);
+tl.to('#burst', {scale: 460, duration: .26, ease: 'power3.in'}, 3.74);
 tl.to('#keylight', {opacity: 0, duration: .3}, 4.1);
 
 /* 2 · reveal the host screen out of the light, then pull back into three layers */
@@ -87,7 +87,7 @@ gsap.set(['#l-tv', '#l-ph'], {opacity: 0});
 gsap.set('#l-tv', {z: -10, scale: .99}); gsap.set('#l-ph', {z: 10});
 gsap.set(['#bm1', '#bm2'], {opacity: 0});
 tl.fromTo('#s2 .stage3d', {opacity: 0}, {opacity: 1, duration: .35, ease: 'power2.out'}, 4.0);
-tl.to('#burst', {opacity: 0, duration: .4}, 4.15);
+tl.to('#burst', {opacity: 0, duration: .4, ease: 'power2.out'}, 4.02);
 tl.to('#w2', {z: -380 + ZV, rotateX: 16, rotateY: pick(-28, -18), rotateZ: 3, duration: 2.6, ease: 'power3.inOut'}, 4.2);
 tl.to('#l-tv', {opacity: 1, duration: .4}, 5.3);
 tl.to('#l-tv', {z: -700, x: pick(-160, -130), y: pick(-640, -700), duration: 2.2, ease: 'expo.out'}, 5.4);
