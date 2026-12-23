@@ -20,7 +20,7 @@ Booth is built by [Abhinav Singh](https://www.linkedin.com/in/abhinavsingh91/) a
 - **Ads out of the way:** Without YouTube Premium, the next song's ad plays early and silently in a corner while the live song carries on.
 - **Song shortcuts:** Save a song's start point ("Start here") and mix-out point ("Mix out here") once; Booth honours them every time.
 - **Party extras:** Light, Dark, and Auto themes; hold `T` to duck the music for a toast; **Full screen** (`F`) for a TV with full-bleed crossfading video and the guest QR code. **TV** opens a second window for the room, so the controls stay on your screen. It has two views. *Crowd* shows the song, what is next, votes and the guest code. *Cinema* fills the wall with the record and moves it to the sound of the tab.
-- **The crowd:** guests add songs, vote songs up, send reactions to the TV and share a YouTube playlist. You can turn votes and reactions off. Votes never move the next song. Guests' searches go through your laptop, so they also find songs from your playlists.
+- **The crowd:** guests add songs, vote songs up, send reactions to the TV and share a YouTube playlist. You can turn votes and reactions off. Votes never move the next song. Guests' searches go through your laptop, so they also find songs from your public playlists.
 
 ## Run locally
 
@@ -53,7 +53,7 @@ YouTube gives a project 100 searches a day. The server asks each question once, 
 - When you paste a link, Booth asks Spotify, Apple, YouTube or noembed.com for the song's name.
 - **Match beats** and **Sound check** listen to the Booth tab only after you press Share. The sound stays in your browser. Booth keeps the beat it found, not the sound.
 - For a song's speed and key, Booth sends its name and artist to [MusicBrainz](https://musicbrainz.org) and [AcousticBrainz](https://acousticbrainz.org). These figures do not come from YouTube.
-- Guests' searches go to the host's browser. It answers with songs from the host's playlists and played songs, and asks YouTube or the search server for the rest. Liked Music is not shared.
+- Guests' searches go to the host's browser. It answers with songs from the host's public playlists, the queue and this party's played songs, and asks YouTube or the search server for the rest. Private playlists and Liked Music are not shared.
 - Names, songs and votes go from the guest's phone to the host's browser, which shows them to the party. PeerJS's public server introduces the two, or the `ntfy` server that the host sets.
 
 ## Limits
