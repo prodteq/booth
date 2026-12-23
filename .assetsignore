@@ -1,0 +1,4 @@
+# Files the site never serves: film renders, review sheets and build tools stay in the repo only
+promo/film/out
+promo/film/review
+promo/film/tools
