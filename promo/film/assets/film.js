@@ -47,7 +47,7 @@ $('#aB').style.backgroundImage = `url("${art(S.sat[0])}")`; $('#nB').textContent
 /* reactions and phone lights on the TV: fixed paths, no randomness */
 /* the six reaction pads, cut from the real phone capture, so no emoji font is needed */
 let fx = '';
-for (let i = 0; i < 18; i++) { const x = pick(140 + ((i * 397) % 1500), 60 + ((i * 397) % 860)), d = (i * 0.21) % 1.9, w = 96 + (i % 3) * 22; fx += `<img class="reac" id="fx${i}" data-d="${d.toFixed(2)}" src="assets/pads/pad${(i * 5) % 6}.png" style="left:${x}px;top:${FH + 40}px;width:${w}px">`; }
+for (let i = 0; i < 18; i++) { const x = pick(140 + ((i * 397) % 1500), 60 + ((i * 397) % 860)), d = (i * 0.21) % 1.9, w = 96 + (i % 3) * 22; fx += `<img class="reac" id="rx${i}" data-d="${d.toFixed(2)}" src="assets/pads/pad${(i * 5) % 6}.png" style="left:${x}px;top:${FH + 40}px;width:${w}px">`; }
 $('#fx7').innerHTML = fx;
 
 /* 3D beams between two points */
@@ -174,7 +174,7 @@ tl.set('#cine7', {opacity: 1}, 32.5);
 tl.set('#tv7', {opacity: 0}, 32.5);
 tl.to('#flash7', {opacity: 0, duration: .35, ease: 'power2.out'}, 32.5);
 tl.fromTo('#cine7', {scale: 1.12}, {scale: 1.02, duration: 3.5, ease: 'power2.out'}, 32.5);
-for (let i = 0; i < 18; i++) { const el = document.getElementById('fx' + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: -900 - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 30.6 + d); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
+for (let i = 0; i < 18; i++) { const el = document.getElementById("rx" + i), d = +el.dataset.d; tl.fromTo(el, {y: 0, opacity: 0, scale: .5}, {y: -900 - (i % 4) * 60, opacity: 1, scale: 1.1, rotate: (i % 2 ? 1 : -1) * (8 + i % 5 * 4), duration: 2.6, ease: 'power1.out'}, 30.6 + d); tl.to(el, {opacity: 0, duration: .5}, 32.7 + d); }
 words('#t7', 33.2, .14);
 out('#t7', 35.8);
 tl.to('#cine7', {opacity: 0, filter: 'blur(12px)', duration: .35, ease: 'power3.in'}, 35.9);
