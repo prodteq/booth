@@ -630,7 +630,7 @@ body.guest>.top,body.guest>.skip,body.guest .notes,body.guest main:not(.gmain),b
 
   <section class="mixer" aria-label="Mixer">
     <label class="sw"><input type="checkbox" id="auto"><span class="knob"></span><span><b>Auto-mix</b><small id="autoSub">Blends each song into the next</small></span></label>
-    <label class="sw swdj"><input type="checkbox" id="dj"><span class="knob"></span><span><b>Auto-DJ</b><small>Plays songs that fit together. Votes come first</small></span></label>
+    <label class="sw swdj"><input type="checkbox" id="dj"><span class="knob"></span><span><b>Auto-DJ</b><small>Picks the best fit. Votes first</small></span></label>
     <div class="styles" id="styles" role="group" aria-label="Transition style"></div>
     <label class="len" id="lenWrap"><span id="lenLabel">Fade length</span><input type="range" id="len" min="2" max="20" step="1"><output id="lenV">8s</output></label>
     <button class="mixbtn" id="mix" type="button"><span id="mixLabel">Start</span><small id="mixSub">space bar</small></button>
@@ -1334,7 +1334,7 @@ async function soundCheck() {
     for (let end = performance.now() + 95000; !me.off && !live && d.t === t && !profOf(t).i && !(curve && curve.id === t.id && curve.tries > 2) && performance.now() < end && d.st !== 0;) { if (adOn(d)) end = performance.now() + 95000; await wait(200); }
   }
   const n = [...me.did].filter(id => profOf({id}).i).length; check = null; if (!live) { d.gain = 0; stopDeck('A'); d.t = null; syncStandby(); }
-  render(); if (me.did.size) toast(`Sound check: Booth found the beat of ${n} of ${me.did.size} song${me.did.size === 1 ? '' : 's'}.`);
+  render(); if (!me.off && !live && me.did.size) toast(`Sound check: Booth found the beat of ${n} of ${me.did.size} song${me.did.size === 1 ? '' : 's'}.`);
 }
 const heardDeck = () => check ? D.A : live && D[live];
 /* the ear's clock against the song's, 20 times a second. A jump means a seek or a stall: start over */
