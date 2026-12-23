@@ -56,7 +56,7 @@ function beam(el, a, b) {
   const ry = -Math.atan2(dz, dx) * 180 / Math.PI, rz = Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI;
   el.style.width = L + 'px'; el.style.transform = `translate3d(${a[0]}px,${a[1]}px,${a[2]}px) rotateY(${ry}deg) rotateZ(${rz}deg)`;
 }
-if (V) { beam($('#bm1'), [0, 330, 330], [40, 200, 0]); beam($('#bm2'), [0, -300, 0], [0, -560, -700]); }
+if (V) { beam($('#bm1'), [0, 330, 330], [40, 200, 0]); beam($('#bm2'), [0, -300, 0], [-110, -560, -700]); }
 else { beam($('#bm1'), [430, 100, 330], [330, 120, 0]); beam($('#bm2'), [-300, -380, 0], [-260, -620, -700]); }
 
 /* ---------- the timeline: 120 BPM, a beat is 0.5 s, a bar is 2 s ---------- */
