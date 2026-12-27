@@ -1029,6 +1029,11 @@ const EMO = [['🔥', '#ffd21c', 'Fire'], ['💖', '#ff8ac6', 'Love it'], ['🙌
 const mixLink = ids => 'https://www.youtube.com/watch_videos?video_ids=' + ids.join(',');
 
 const DEMO = ['OPf0YbXqDm0', 'JGwWNGJdvx8', 'kJQP7kiw5Fk', 'ZbZSe6N_BXs'];
+const PACKS = [
+  {id: '__demo', title: 'Starter party set', sub: '4 upbeat crowd-pleasers', ids: DEMO},
+  {id: '__bollywood', title: 'Bollywood Night', sub: '37 party songs, 90s to 2026, with rock versions and covers', ids: ['PaDaoNnOQaM', 'O6t_fEpfN54', 'udra3Mfw2oo', 'xllF3zvpOrM', 'IvloHsmi_vg', 'II2EO3Nw4m0', '2uUmHTgT65I', 'DovUEruZ2q4', '-1sBO30cUC4', 'ITD8Lkp4PLo', 'vK5E_aeBGYA', 'DHWVkvhQB3U', 'rY_0SOlmrdY', 'k4yXQkG2s1E', 'UN4xUNnV1DY', 'EEX_XM6SxmY', '92ydUdqWE1g', 'APK2iGKK7gs', 'mi106DZJhuQ', 'r5s79W27Fps', 'YwSQ-4LUuoA', 'NYmkY7d6PE8', 'f-9IaGAlgEA', 'KGn-erOG-Bs', 'J_d_Q3pTYcc', 'uTuchIYZdbM', 'hxMNYkLN7tI', 'uYbK8Ga_hec', 'XO8wew38VM8', 'P1fIdFRnfqw', 'sAzlWScHTc4', 'JrUNjnIt9Vc', 'siDLgxNEbP8', 'OW0zhR5xtlE', 'kd5KqlmcHNo', 'V3NHpNmYY8U', 'MQoColHyGzQ']},
+  {id: '__srk', title: 'SRK Night', sub: '41 Shah Rukh Khan songs, covers and mashups', ids: ['lZLxjLYyhYQ', 'cNV5hLSa9H8', 'Jzd4bma3QNo', 'MqGVFL24_8E', '-jU01Ne6JFc', 'PUO7_Gi6ipg', '7iqNZrEHrLc', '_1KqB_17dJE', 'ZTARlM0pCP4', 'KpuTKyfGM5w', 'PEhhfijaKxA', 'glHn_FZKono', '-3JmLsb8oAQ', 'kip90h7JE4Q', 'GBVbEaXp060', 'rap8SoUIPaw', 'KDpRD0oZFUE', 'wRXh25d-Hac', '04BvOZ9C7IU', 'VRbXF6Cu_HY', 'Hu0ZrBRNglo', 'f5nLFVcaFQg', 'S0bgWzTX1jo', 'fbwCgt1hMD4', 'Tk9uSLowDRY', 'G_mCIeEb6cM', '95I5VaR7GeU', 'mRDIwxO3N0c', 'YxWlaYCA8MU', 'huxhqphtDrM', 'AQEc4BwX6dk', 'ohS06vkHjLE', '7CdpHATpXXU', 'unrCOPsPP7E', '113i_R6bmzM', '7JFFl0lGrac', 'wvjbCSYmVNM', 'VAdGW7QDJiU', 'vY-Wn6gjIg4', '_BUlXNdRk2c', 'g0eO74UmRBs']},
+];
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('booth.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -2109,8 +2114,9 @@ async function loadMyPlaylists(force) {
   if (myPlaylistsLoaded) stock();
 }
 async function fetchPlaylistTracks(listId, quiet) {
-  if (listId === '__demo') {
-    const items = DEMO.map(id => ({u: uid(), id, title: '', author: '', dur: ''}));
+  const pack = PACKS.find(p => p.id === listId);
+  if (pack) {
+    const items = pack.ids.map(id => ({u: uid(), id, title: '', author: '', dur: ''}));
     await fetchMeta(items); return items.filter(t => !t.err);
   }
   if (listId === '__likes' && ytTokenOk()) {
@@ -2163,7 +2169,7 @@ async function openLibPlaylist(id, title, mine) {
   const items = await fetchPlaylistTracks(id);
   if (libView !== cur) return;
   cur.loading = false; cur.items = items;
-  if (!mine && id !== '__demo' && id !== '__likes' && items.length) {
+  if (!mine && !PACKS.some(p => p.id === id) && id !== '__likes' && items.length) {
     if (cur.title === 'Imported playlist' && hasYtApi()) {
       try { const pj = await api('playlists', {part: 'snippet', id}); const p0 = pj.items && pj.items[0]; if (p0 && p0.snippet && p0.snippet.title) cur.title = unent(p0.snippet.title); } catch {}
     }
@@ -2197,7 +2203,7 @@ function renderLibrary() {
   }</ol></div>` : '';
   const savedRows = `<div class="libsec"><h3>Playlists</h3><form class="add" id="libAddf" autocomplete="off"><input id="libUrl" type="text" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" spellcheck="false"><button class="btn" type="submit">Open</button></form><ol class="list">${
     S.playlists.map(p => `<li class="row plrow" data-open="${esc(p.id)}" data-title="${esc(p.title)}"><img class="th" src="${thumb(p.ids[0] || '')}" alt="" loading="lazy"><div class="meta"><b>${esc(p.title)}</b><span>${p.ids.length} song${p.ids.length === 1 ? '' : 's'}</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="${esc(p.id)}">Queue</button><button class="ib" type="button" data-rmpl="${esc(p.id)}" title="Remove saved playlist" aria-label="Remove saved playlist">${IC.x}</button></div></li>`).join('')
-  }<li class="row plrow" data-open="__demo" data-title="Starter party set"><img class="th" src="${thumb(DEMO[0])}" alt="" loading="lazy"><div class="meta"><b>Starter party set</b><span>4 upbeat crowd-pleasers</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="__demo">Queue</button></div></li></ol></div>`;
+  }${PACKS.map(p => `<li class="row plrow" data-open="${p.id}" data-title="${esc(p.title)}"><img class="th" src="${thumb(p.ids[0])}" alt="" loading="lazy"><div class="meta"><b>${esc(p.title)}</b><span>${esc(p.sub)}</span></div><div class="acts"><button class="btn sm" type="button" data-qpl="${p.id}">Queue</button></div></li>`).join('')}</ol></div>`;
   box.innerHTML = acctHtml + mineRows + savedRows;
 }
 let savingYt = false;
